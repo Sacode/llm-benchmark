@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  llm-benchmark:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    volumes:
+      - ../results:/app/results
+    environment:
+      - PYTHONUNBUFFERED=1
+      - CMD_ARGS=run --output-dir /app/results
+    ports:
+      - "11434:11434"  # Expose Ollama API port (optional, for external access)
+    restart: unless-stopped
