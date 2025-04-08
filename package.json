@@ -1,0 +1,16 @@
+{
+    "name": "llm-benchmark-scripts",
+    "version": "1.0.0",
+    "description": "Script runner for LLM Benchmark project",
+    "private": true,
+    "scripts": {
+        "setup": "uv pip install -e .",
+        "run-benchmark": "python main.py run",
+        "list-models": "python main.py list-models",
+        "list-profiles": "python main.py list-profiles",
+        "test": "python -m unittest discover",
+        "lint": "ruff check . --fix",
+        "type-check": "mypy . --strict",
+        "format": "ruff format ."
+    }
+}

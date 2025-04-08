@@ -12,7 +12,7 @@ common:
     # Path to Ollama executable (used in CLI mode)
     path: "ollama"
     # URL to Ollama API service (used in API mode)
-    url: "http://localhost:11434/api"
+    url: "http://localhost:11434"
 
 # Default profile to use when none is specified
 default_profile: qwen2_5-quick

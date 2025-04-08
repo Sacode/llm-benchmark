@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.12-slim
 
 # This project uses uv as the package manager for improved performance and dependency resolution.
 # For more information, visit: https://github.com/astral-sh/uv

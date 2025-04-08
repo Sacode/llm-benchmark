@@ -2,13 +2,14 @@
 
 # Python virtual environments and cache
 .venv/
-__pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
 *.pyd
 .Python
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 
 # Version control
 .git/
@@ -29,9 +30,15 @@ develop-eggs/
 lib/
 lib64/
 
-# IDE specific files
+results/
+
+# IDE
 .idea/
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
 *.swp
 *.swo
 

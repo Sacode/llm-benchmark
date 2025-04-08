@@ -1,0 +1,8 @@
+{
+    "cSpell.words": [
+        "Ollama",
+        "Qwen"
+    ],
+    "python.formatting.provider": "ruff",
+    "editor.formatOnSave": true
+}
