@@ -3,13 +3,28 @@
 **/__pycache__/
 *.egg-info/
 .ruff_cache/
+.mypy_cache/
 .pytest_cache/
 dist/
 build/
 
 results/
 
-.mypy_cache/
+
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Databases
+*.db
+*.sqlite
+
+# Python compiled
+*.pyc
+*.pyo
+*.pyd
 
 # IDE
 .idea/
@@ -18,7 +33,5 @@ results/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
-
-.DS_Store
-Thumbs.db
-docs/Experiment/vllm_cache
+*.swp
+*.swo

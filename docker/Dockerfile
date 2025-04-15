@@ -1,48 +1,32 @@
-FROM python:3.12-slim
+# Use a Python image with uv pre-installed
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
-# This project uses uv as the package manager for improved performance and dependency resolution.
-# For more information, visit: https://github.com/astral-sh/uv
-
-# Set working directory
+# Install the project into `/app`
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    curl \
-    wget \
-    gnupg \
-    lsb-release \
-    supervisor \
-    && rm -rf /var/lib/apt/lists/*
+# Enable bytecode compilation
+ENV UV_COMPILE_BYTECODE=1
 
-# Install Ollama
-RUN curl -fsSL https://ollama.com/install.sh | sh
+# Copy from the cache instead of linking since it's a mounted volume
+ENV UV_LINK_MODE=copy
 
-# Copy application files
-COPY . /app/
+# Install the project's dependencies using the lockfile and settings
+RUN --mount=type=cache,target=.cache/uv \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv sync --frozen --no-install-project --no-dev
 
-# Install uv and Python dependencies
-RUN pip install --no-cache-dir uv && \
-    uv pip install --no-cache-dir -e . && \
-    uv pip freeze > requirements.lock
+# Then, add the rest of the project source code and install it
+# Installing separately from its dependencies allows optimal layer caching
+ADD . /app
+RUN --mount=type=cache,target=.cache/uv \
+    uv sync --frozen --no-dev
 
-# Create results directory
-RUN mkdir -p /app/results
+# Place executables in the environment at the front of the path
+ENV PATH="/app/.venv/bin:$PATH"
 
-# Create directory for Ollama socket
-RUN mkdir -p /var/run/ollama
-
-# Set up supervisor to manage Ollama service
-COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-
-# Set environment variables
-ENV PYTHONUNBUFFERED=1
-
-# Set environment variables for Ollama socket communication
-ENV OLLAMA_HOST=unix:///var/run/ollama/ollama.sock
-
-# Change entrypoint to use supervisor
-ENTRYPOINT ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
+# Entrypoint runs main.py with arguments from CMD_ARGS
+ENTRYPOINT ["python", "main.py"]
 
 # Default command (passed to the application)
 CMD ["--help"]

@@ -5,7 +5,7 @@ A comprehensive framework for benchmarking Large Language Models (LLMs) with a f
 ## Project Overview
 
 - **Purpose**: Evaluates LLM performance across different hardware configurations, providing quantitative metrics on inference speed, scaling properties, and resource utilization
-- **Primary Integration**: Ollama for model serving and inference
+- **Primary Integration**: vLLM for model serving and inference
 - **Key Metrics**: Prompt processing speed, response generation speed, scaling analysis with power trend formula (y = a × x^b)
 
 ## Technology Stack
@@ -13,24 +13,24 @@ A comprehensive framework for benchmarking Large Language Models (LLMs) with a f
 - **Language**: Python 3.10+
 - **Package Management**: UV for fast, reliable dependency resolution
 - **Build System**: Flit for simplified Python packaging
-- **Containerization**: Docker with integrated Ollama support
+- **Containerization**: Docker
 - **Testing**: Python's unittest framework
 - **Data Validation**: Pydantic V2 for data parsing and validation with type annotations
 
 ## Project Structure
 
 - **llm_benchmark/**: Core package
-  - **controller/**: Orchestrates benchmark execution
-  - **models/**: Model management and interfaces
-  - **benchmarks/**: Benchmark implementation
-  - **metrics/**: Performance metrics collection
-  - **analysis/**: Statistical analysis of results
-  - **reporting/**: Results visualization and reporting
-  - **ollama/**: Ollama integration
+  - **analyzer/**: Analysis, plotting, scaling, visualization
+  - **benchmark/**: Benchmark logic, planning, running, metrics
+  - **benchmark_types.py**: Shared types and model definitions
+  - **cli.py**: CLI
+  - **config.py**: Configuration models and logic
+  - **run_benchmark_async.py**: Async benchmark execution
 - **docker/**: Containerization setup
-- **examples/**: Sample benchmark configurations
-- **tests/**: Test suite
+- **docs/**: Documentation
+- **results/**: Benchmark results storage
 - **scripts/**: Utility scripts
+- **tests/**: Test suite
 
 ## Key Commands
 
@@ -48,6 +48,6 @@ A comprehensive framework for benchmarking Large Language Models (LLMs) with a f
 - **Metrics Naming**: Consistent use of "tokens per second" as the primary performance metric
 - **Scaling Analysis**: Power trend formula (y = a × x^b) for analyzing performance vs. model size
 - **Data Structures**: All data structures must be implemented as Pydantic classes rather than dictionaries, dataclasses, or other similar structures
-- **Type Definitions**: Types must be defined in separate files (e.g., `types.py`) within each module
+- **Type Definitions**: Types must be defined in separate files (e.g., `models.py`) within each module
 - **Code Simplicity**: Follow the KISS principle (Keep It Simple). Code should be straightforward and understandable. Avoid unnecessary design patterns and over-engineering
 - **Pydantic Validation**: Always use the simplest validation approach with Pydantic V2, such as Field constraints instead of custom validators whenever possible

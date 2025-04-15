@@ -1,0 +1,36 @@
+# Python virtual environments and cache
+.venv/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Version control
+.git/
+.gitignore
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Test and documentation
+tests/
+docs/
+
+# IDE
+.vscode/
+.idea/
+
+# Project-specific exclusions
+results/
+.DS_Store
+Thumbs.db
+
+# Local development files
+.rooignore
+.roorules
+config.yaml

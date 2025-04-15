@@ -4,25 +4,27 @@ version = "0.1.0"
 description = "LLM Benchmarking Application"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+license = "MIT"
 dependencies = [
     "click",
-    "docker",
     "matplotlib",
     "numpy",
     "pyyaml",
-    "requests",
     "scipy",
     "tqdm",
     "pydantic",
-    "ollama>=0.4.7",
     "vllm>=0.8.3",
-    "jsons>=1.6.3",
     "seaborn>=0.13.2",
-    "scikit-learn",
 ]
 
-[project.optional-dependencies]
-dev = ["mypy", "pytest", "ruff", "uv>=0.1.0"]
+[[project.authors]]
+name = "Dmitriy Safonov"
+
+[dependency-groups]
+dev = ["uv>=0.1.0", "ruff", "mypy", "pytest", "build", "twine"]
+
+lint = ["ruff", "mypy"]
+test = ["pytest"]
 
 
 [project.scripts]
@@ -42,7 +44,7 @@ build-backend = "flit_core.buildapi"
 target-version = "py312"
 line-length = 88
 fix = true
-exclude = ["__pycache__", ".venv", "build", "dist"]
+exclude = ["__pycache__", ".venv", "build", "dist", "_old_code"]
 show-fixes = true
 
 
@@ -65,5 +67,5 @@ line-ending = "auto"
 python_version = "3.12"
 strict = true
 ignore_missing_imports = true
-exclude = "(\\.venv|build|dist|__pycache__)"
+exclude = "(\\.venv|build|dist|__pycache__|_old_code)"
 plugins = ["pydantic.mypy"]

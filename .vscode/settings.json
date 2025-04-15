@@ -1,7 +1,9 @@
 {
     "cSpell.words": [
+        "KVCACHE",
         "Ollama",
-        "Qwen"
+        "Qwen",
+        "vllm"
     ],
     "python.formatting.provider": "ruff",
     "editor.formatOnSave": true

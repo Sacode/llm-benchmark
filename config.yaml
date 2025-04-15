@@ -1,63 +1,40 @@
-# LLM Benchmark Configuration
-
-# Common settings shared across all profiles
-common:
-  # Directory to save results
-  output_dir: results
-
-  # Ollama configuration
-  ollama:
-    # Mode can be "cli" or "api"
-    mode: "api"
-    # Path to Ollama executable (used in CLI mode)
-    path: "ollama"
-    # URL to Ollama API service (used in API mode)
-    url: "http://localhost:11434"
-
-# Default profile to use when none is specified
-default_profile: qwen2_5-quick
-
-# Profiles for different testing scenarios
+output_dir: "results"
+default_vllm_engine_args:
+  gpu_memory_utilization: 0.8
+default_profile: "qwen_sampled"
+model_families:
+  - name: "Qwen"
+    models:
+      - name: "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4"
+        size_b: 0.494
+        bits_per_param: 4
+      - name: "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4"
+        size_b: 1.54
+        bits_per_param: 4
+      - name: "Qwen/Qwen2.5-3B-Instruct-GPTQ-Int4"
+        size_b: 3.09
+        bits_per_param: 4
+      - name: "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4"
+        size_b: 7.62
+        bits_per_param: 4
+      - name: "Qwen/Qwen2.5-14B-Instruct-GPTQ-Int4"
+        size_b: 14.8
+        bits_per_param: 4
+      - name: "Qwen/Qwen2.5-32B-Instruct-GPTQ-Int4"
+        size_b: 32.8
+        bits_per_param: 4
+      - name: "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4"
+        size_b: 72.7
+        bits_per_param: 4
+run_configs:
+  - name: "default"
+    context_lengths: [512, 1024, 2048, 4096, 8192, 16384]
+    batch_sizes: [8, 32, 128, 512, 1024]
+    prompt_len: 100
 profiles:
-  # Quick testing profile with fewer models and runs
-  qwen2_5-quick:
-    models:
-      - qwen2.5:0.5b-instruct-q4_K_M
-      - qwen2.5:1.5b-instruct-q4_K_M
-      - qwen2.5:3b-instruct-q4_K_M
-    prompts:
-      - "Explain the concept of artificial intelligence in simple terms."
-    system_prompt: "You are a helpful AI assistant. Provide clear and concise responses."
-    temperature: 0.7
-    max_tokens: 500
-    runs_per_model: 1
-
-  # Default profile
-  qwen2_5-full:
-    # Models to benchmark
-    models:
-      - qwen2.5:0.5b-instruct-q4_K_M
-      - qwen2.5:1.5b-instruct-q4_K_M
-      - qwen2.5:3b-instruct-q4_K_M
-      - qwen2.5:7b-instruct-q4_K_M
-      - qwen2.5:14b-instruct-q4_K_M
-      - qwen2.5:32b-instruct-q4_K_M
-      - qwen2.5:72b-instruct-q4_K_M
-
-    # Prompts to use for benchmarking
-    prompts:
-      - "Explain the concept of artificial intelligence in simple terms."
-      - "What are the key differences between machine learning and deep learning?"
-      - "Describe the potential impact of large language models on society."
-
-    # System prompt to set context
-    system_prompt: "You are a helpful AI assistant. Provide clear and concise responses."
-
-    # Sampling temperature (0.0 to 1.0)
-    temperature: 0.7
-
-    # Maximum tokens to generate
-    max_tokens: 1000
-
-    # Number of runs per model for statistical significance
-    runs_per_model: 3
+  qwen_sampled:
+    model_family: "Qwen"
+    run_config: "default"
+    benchmark_mode: "sampled"
+    vllm_engine_args: {}
+    complexity_limit: 9600000000
