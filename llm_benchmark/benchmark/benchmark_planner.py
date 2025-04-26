@@ -1,20 +1,29 @@
+"""
+Benchmark planning module for LLM performance testing.
+
+Contains logic for generating benchmark test plans based on model configurations.
+"""
+
 import logging
 
 from pydantic import BaseModel, Field
 
-from llm_benchmark.benchmark.benchmark_types import BenchmarkSettings, BenchmarkType
 from llm_benchmark.benchmark.memory_calculator import calc_memory
-from llm_benchmark.benchmark_types import ModelDefinition
+from llm_benchmark.benchmark.models import BenchmarkSettings
+from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 
 class TestWithComplexity(BaseModel):
+    """Represents a benchmark test case with associated complexity metric."""
+
     class Config:
+        """Pydantic configuration for TestWithComplexity."""
+
         frozen = True
 
-    model: ModelDefinition = Field(
-        description="Model definition for the benchmark.")
+    model: ModelDefinition = Field(description="Model definition for the benchmark.")
     context: int = Field(description="Context length")
     batch: int = Field(description="Batch size")
     complexity: int = Field(description="Complexity of the test")
@@ -23,8 +32,17 @@ class TestWithComplexity(BaseModel):
 def generate_sampled_benchmark_plan(
     tests: list[TestWithComplexity],
 ) -> list[TestWithComplexity]:
+    """
+    Generate a sampled benchmark plan from all possible test cases.
 
-    # Находим медианные значения
+    Args:
+        tests: List of all possible test cases with complexity metrics
+
+    Returns:
+        List of selected test cases representing key points in the complexity space
+
+    """
+    # Find median values
     sorted_models = sorted({t.model for t in tests}, key=lambda x: x.size_b)
     sorted_contexts = sorted({t.context for t in tests})
     sorted_batches = sorted({t.batch for t in tests})
@@ -42,42 +60,51 @@ def generate_sampled_benchmark_plan(
     max_batch = sorted_batches[-1]
 
     logger.info(
-        f"Minimal model: {min_model} (com), Median model: {mid_model}, Maximal model: {max_model}")
+        f"Minimal model: {min_model} (com), "
+        f"Median model: {mid_model}, "
+        f"Maximal model: {max_model}"
+    )
     logger.info(
-        f"Minimal context: {min_context}, Median context: {mid_context}, Maximal context: {max_context}")
+        f"Minimal context: {min_context}, "
+        f"Median context: {mid_context}, "
+        f"Maximal context: {max_context}"
+    )
     logger.info(
-        f"Minimal batch: {min_batch}, Median batch: {mid_batch}, Maximal batch: {max_batch}")
+        f"Minimal batch: {min_batch}, "
+        f"Median batch: {mid_batch}, "
+        f"Maximal batch: {max_batch}"
+    )
 
     test_plan: set[TestWithComplexity] = set()
 
-    # 1. Базовые точки
+    # 1. Base points
     test_plan.update([t for t in tests if t.model == mid_model])
     test_plan.update([t for t in tests if t.context == mid_context])
     test_plan.update([t for t in tests if t.batch == mid_batch])
 
-    # 2. Граничные точки (добавляем только те, которых еще нет в списке)
+    # 2. Boundary points (only add those not already in the list)
     test_plan.add(tests[0])  # Минимальная сложность
     test_plan.add(tests[-1])  # Максимальная сложность
 
     # Минимальный батч, максимальная сложность
     test_plan.add([t for t in tests if t.batch == min_batch][-1])
-    # Максимальный батч, минимальная сложность
-    test_plan.add([t for t in tests if t.batch == max_batch][0])
-    # Максимальный батч, максимальная сложность
+    # Max batch, min complexity
+    test_plan.add(next(t for t in tests if t.batch == max_batch))
+    # Max batch, max complexity
     test_plan.add([t for t in tests if t.batch == max_batch][-1])
 
-    # Минимальный контекст, максимальная сложность
+    # Min context, max complexity
     test_plan.add([t for t in tests if t.context == min_context][-1])
-    # Максимальный контекст, минимальная сложность
-    test_plan.add([t for t in tests if t.context == max_context][0])
-    # Максимальный контекст, максимальная сложность
+    # Max context, min complexity
+    test_plan.add(next(t for t in tests if t.context == max_context))
+    # Max context, max complexity
     test_plan.add([t for t in tests if t.context == max_context][-1])
 
-    # Минимальная модель, максимальная сложность
+    # Min model, max complexity
     test_plan.add([t for t in tests if t.model == min_model][-1])
-    # Максимальная модель, минимальная сложность
-    test_plan.add([t for t in tests if t.model == max_model][0])
-    # Максимальная модель, максимальная сложность
+    # Max model, min complexity
+    test_plan.add(next(t for t in tests if t.model == max_model))
+    # Max model, max complexity
     test_plan.add([t for t in tests if t.model == max_model][-1])
 
     return sorted(test_plan, key=lambda x: x.complexity)
@@ -88,24 +115,40 @@ def generate_benchmark_plan(
     context_sizes: list[int],
     batch_sizes: list[int],
     prompt_len: int,
-    complexity_limit: int = None,
-    benchmark_type: BenchmarkType = BenchmarkType.FULL
+    complexity_limit: int | None = None,
+    benchmark_type: BenchmarkType = BenchmarkType.FULL,
 ) -> list[BenchmarkSettings]:
+    """
+    Generate benchmark test plan based on input parameters.
 
-    tests = [TestWithComplexity(model=m, context=c, batch=b, complexity=calc_memory(m, c, b))
-             for m in models
-             for c in context_sizes
-             for b in batch_sizes]
+    Args:
+        models: List of model definitions to test
+        context_sizes: List of context lengths to test
+        batch_sizes: List of batch sizes to test
+        prompt_len: Length of prompt to use in tests
+        complexity_limit: Optional maximum complexity limit for tests
+        benchmark_type: Type of benchmark to run (FULL, MINIMAL, SAMPLED)
+
+    Returns:
+        List of BenchmarkSettings for the test plan
+
+    """
+    tests = [
+        TestWithComplexity(model=m, context=c, batch=b, complexity=calc_memory(m, c, b))
+        for m in models
+        for c in context_sizes
+        for b in batch_sizes
+    ]
 
     if complexity_limit:
-        tests = [
-            t for t in tests if t.complexity <= complexity_limit]
+        tests = [t for t in tests if t.complexity <= complexity_limit]
 
-    tests = sorted(
-        tests, key=lambda x: x.complexity)
+    tests = sorted(tests, key=lambda x: x.complexity)
 
     logger.info(
-        f"Filtered tests with complexity limit {complexity_limit}: {len(tests)} out of {len(models) * len(context_sizes) * len(batch_sizes)}")
+        f"Filtered tests with complexity limit {complexity_limit}: "
+        f"{len(tests)} out of {len(models) * len(context_sizes) * len(batch_sizes)}"
+    )
 
     test_plan: list[TestWithComplexity]
 
@@ -118,14 +161,22 @@ def generate_benchmark_plan(
 
     else:
         raise ValueError(
-            f"Unknown benchmark type: {benchmark_type}. Supported types are: FULL, MINIMAL, SAMPLED.")
+            "Unknown benchmark type: "
+            f"{benchmark_type}. Supported types are: "
+            "FULL, MINIMAL, SAMPLED."
+        )
 
     logger.info(
-        f"Generated benchmark plan: {len(test_plan)} tests:\n{'\n'.join([str(x) for x in test_plan])}")
+        f"Generated benchmark plan: {len(test_plan)} tests:\n"
+        f"{'\n'.join(str(x) for x in test_plan)}"
+    )
 
-    return [BenchmarkSettings(
-        model=test.model,
-        context_length=test.context,
-        batch_size=test.batch,
-        prompt_len=prompt_len,
-    ) for test in test_plan]
+    return [
+        BenchmarkSettings(
+            model=test.model,
+            context_length=test.context,
+            batch_size=test.batch,
+            prompt_len=prompt_len,
+        )
+        for test in test_plan
+    ]

@@ -4,6 +4,10 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 # Install the project into `/app`
 WORKDIR /app
 
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
 # Enable bytecode compilation
 ENV UV_COMPILE_BYTECODE=1
 
@@ -22,11 +26,13 @@ ADD . /app
 RUN --mount=type=cache,target=.cache/uv \
     uv sync --frozen --no-dev
 
+ENV PYTHONUNBUFFERED=1
+
 # Place executables in the environment at the front of the path
 ENV PATH="/app/.venv/bin:$PATH"
 
 # Entrypoint runs main.py with arguments from CMD_ARGS
 ENTRYPOINT ["python", "main.py"]
 
-# Default command (passed to the application)
+# Default command shows help (override with actual command when running)
 CMD ["--help"]

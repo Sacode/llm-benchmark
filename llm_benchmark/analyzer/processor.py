@@ -1,115 +1,105 @@
+"""
+Data processing utilities for benchmark results.
+
+This module provides functions for preprocessing and summarizing
+LLM benchmark results including:
+- Calculating performance metrics
+- Generating summary statistics
+- Data validation and cleaning
+"""
+
 import logging
 
-import pandas as pd
+from pandera.typing import DataFrame
 
-from .utils import parse_model_size
+from llm_benchmark.benchmark.models import BenchmarkSuiteResult
+
+from .models import PreprocessedDataSchema
 
 # Configure logging at module level
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def preprocess_data(df: pd.DataFrame) -> pd.DataFrame:
+def preprocess_data(
+    raw_data: BenchmarkSuiteResult,
+) -> DataFrame[PreprocessedDataSchema]:
     """
-    Preprocess benchmark results DataFrame by adding calculated metrics.
-    
+    Preprocess raw benchmark results into DataFrame with calculated metrics.
+
     Args:
-        df: Input DataFrame containing raw benchmark results. Must contain columns:
-            - output_tokens: Number of output tokens generated
-            - generation_duration: Time taken for generation (seconds)
-            - total_duration: Total request duration (seconds)
-            - prompt_tokens: Number of prompt tokens processed
-            - prompt_duration: Time taken for prompt processing (seconds)
-            - model: Model name/identifier string
-            
+        raw_data: BenchmarkSuiteResult instance containing raw benchmark results.
+
     Returns:
-        pd.DataFrame: Processed DataFrame with additional calculated columns:
-            - TPS: Tokens per second for generation (output_tokens / generation_duration)
-            - Latency: Total request duration (same as total_duration)
-            - Prompt_TPS: Tokens per second for prompt processing
-            - Total_TPS: Combined tokens per second for entire request
-            - model_size_B: Model size in billions of parameters (parsed from model name)
-            
+        DataFrame[PreprocessedDataSchema]: Processed DataFrame with columns:
+            - model_name: Model name
+            - model_size_b: Model size in billions of params
+            - model_bits_per_param: Model bits per parameter
+            - context_length: Context length setting
+            - batch_size: Batch size setting
+            - prompt_len: Prompt length setting
+            - prompt_duration: Prompt processing time (seconds)
+            - output_duration: Generation time (seconds)
+            - total_duration: Total request time (seconds)
+            - output_tokens: Estimated output tokens
+            - prompt_tokens: Estimated prompt tokens
+            - output_tps: Tokens per second for generation
+            - output_token_latency: Latency per output token
+            - prompt_tps: Tokens per second for prompt processing
+
     Raises:
-        ValueError: If required columns are missing or contain invalid values
+        ValueError: If input data is invalid or missing required fields
 
     """
-    # Validate input columns
-    required_cols = [
-        'output_tokens', 'generation_duration', 'total_duration',
-        'prompt_tokens', 'prompt_duration', 'model'
-    ]
-    missing_cols = [col for col in required_cols if col not in df.columns]
-    if missing_cols:
-        raise ValueError(f"Missing required columns: {missing_cols}")
-        
-    # Convert numeric columns to float for type safety
-    numeric_cols = [
-        'output_tokens', 'generation_duration', 'total_duration',
-        'prompt_tokens', 'prompt_duration'
-    ]
-    for col in numeric_cols:
-        df[col] = pd.to_numeric(df[col], errors='raise')
-        
-    # Calculate metrics with safety checks
-    try:
-        df['TPS'] = df['output_tokens'] / df['generation_duration']
-        df['Latency'] = df['total_duration']
-        df['Prompt_TPS'] = df['prompt_tokens'] / df['prompt_duration']
-        df['Total_TPS'] = (df['prompt_tokens'] + df['output_tokens']) / df['total_duration']
-        df['model_size_B'] = df['model'].apply(parse_model_size)
-    except Exception as e:
-        logger.error(f"Error calculating metrics: {e}")
-        raise ValueError("Failed to calculate metrics") from e
-        
-    logger.info(f"Successfully preprocessed {len(df)} benchmark records")
-    return df
+    # Build list of processed records from model properties
+    processed_records = []
+    for result in raw_data.benchmark_results:
+        settings = result.benchmark_settings
+        model_name = settings.model.name
+        benchmark_data = result.benchmark
 
+        if not benchmark_data:
+            logger.warning("No benchmark data found for model: %s", model_name)
+            continue
 
-def summarize_data(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Generate summary statistics grouped by model.
-    
-    Args:
-        df: Input DataFrame containing preprocessed benchmark results. Must contain columns:
-            - model: Model name/identifier
-            - TPS: Tokens per second for generation
-            - Latency: Total request duration
-            - Prompt_TPS: Tokens per second for prompt processing
-            - Total_TPS: Combined tokens per second
-            - model_size_B: Model size in billions of parameters
-            
-    Returns:
-        pd.DataFrame: Summary statistics DataFrame with columns:
-            - model: Model name
-            - avg_tps: Mean TPS
-            - std_tps: Standard deviation of TPS
-            - avg_latency: Mean latency
-            - avg_prompt_tps: Mean prompt TPS
-            - avg_total_tps: Mean total TPS
-            - model_size_B: Model size
-            
-    Raises:
-        ValueError: If input DataFrame is empty or missing required columns
+        prompt_duration_s = (
+            benchmark_data.first_token_time - benchmark_data.start_time
+        ) / 1e9
+        output_duration_s = (
+            benchmark_data.end_time - benchmark_data.first_token_time
+        ) / 1e9
+        total_duration_s = (benchmark_data.end_time - benchmark_data.start_time) / 1e9
 
-    """
-    if df.empty:
-        raise ValueError("Input DataFrame is empty")
-        
-    required_cols = ['model', 'TPS', 'Latency', 'Prompt_TPS', 'Total_TPS', 'model_size_B']
-    missing_cols = [col for col in required_cols if col not in df.columns]
-    if missing_cols:
-        raise ValueError(f"Missing required columns: {missing_cols}")
+        output_length = settings.context_length - settings.prompt_len
+        output_tokens = output_length * settings.batch_size
+        prompt_tokens = settings.prompt_len * settings.batch_size
+        output_tps = output_tokens / output_duration_s
+        output_token_latency = output_duration_s / output_tokens
+        prompt_tps = prompt_tokens / prompt_duration_s
+        model_size_b = settings.model.size_b
+        model_bits_per_param = settings.model.bits_per_param
 
-    summary = df.groupby('model').agg(
-        avg_tps=('TPS', 'mean'),
-        std_tps=('TPS', 'std'),
-        avg_latency=('Latency', 'mean'),
-        avg_prompt_tps=('Prompt_TPS', 'mean'),
-        avg_total_tps=('Total_TPS', 'mean'),
-        model_size_B=('model_size_B', 'first')  # Assuming size is constant per model
-    ).reset_index()
-    
-    logger.info("\n=== Benchmark Summary ===")
-    logger.info("\n" + summary.to_string())
-    return summary
+        record = {
+            "model_name": model_name,
+            "model_size_b": model_size_b,
+            "model_bits_per_param": model_bits_per_param,
+            "context_length": settings.context_length,
+            "batch_size": settings.batch_size,
+            "prompt_length": settings.prompt_len,
+            "output_length": output_length,
+            "prompt_duration": prompt_duration_s,
+            "output_duration": output_duration_s,
+            "total_duration": total_duration_s,
+            "prompt_tokens": prompt_tokens,
+            "output_tokens": output_tokens,
+            "prompt_tps": prompt_tps,
+            "output_tps": output_tps,
+            "output_token_latency": output_token_latency,
+        }
+
+        processed_records.append(record)
+
+    # Create DataFrame from processed records
+    benchmark_df = DataFrame[PreprocessedDataSchema](processed_records)
+    logger.info("Successfully preprocessed %d benchmark records", len(benchmark_df))
+    return benchmark_df

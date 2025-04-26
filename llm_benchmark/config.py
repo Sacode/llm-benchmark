@@ -29,13 +29,14 @@ class ModelFamily(BaseModel):
         description="List of model definitions",
     )
 
+
 class RunConfig(BaseModel):
     """Configuration model for a benchmark run."""
 
     name: str = Field(
         description="Name of the run configuration",
     )
-    
+
     context_lengths: list[int] = Field(
         description="List of context lengths to benchmark",
     )
@@ -78,8 +79,7 @@ class ProfileConfig(BaseModel):
 class BenchmarkConfig(BaseModel):
     """Main configuration model with common settings and profiles."""
 
-    output_dir: str = Field(
-        default="results", description="Directory to save results")
+    output_dir: str = Field(default="results", description="Directory to save results")
 
     default_vllm_engine_args: dict[str, object] = Field(
         description="Default engine arguments for all profiles",
@@ -92,7 +92,7 @@ class BenchmarkConfig(BaseModel):
     model_families: list[ModelFamily] = Field(
         description="Model families for the benchmark",
     )
-    
+
     run_configs: list[RunConfig] = Field(
         description="Configurations for the benchmark run",
     )
@@ -119,13 +119,15 @@ class BenchmarkConfig(BaseModel):
             # Validate model family exists
             if profile.model_family not in family_lookup:
                 raise ValueError(
-                    f"Profile '{profile_name}' references non-existent model family '{profile.model_family}'"
+                    f"Profile '{profile_name}' references non-existent "
+                    f"model family '{profile.model_family}'"
                 )
 
             # Validate run config exists
             if profile.run_config not in run_config_lookup:
                 raise ValueError(
-                    f"Profile '{profile_name}' references non-existent run config '{profile.run_config}'"
+                    f"Profile '{profile_name}' references non-existent "
+                    f"run config '{profile.run_config}'"
                 )
 
         return self
@@ -232,9 +234,7 @@ class BenchmarkConfig(BaseModel):
         for family in self.model_families:
             for model in family.models:
                 model_id = f"{family.name}/{model.name}"
-                description = (
-                    f"{model.name} ({model.size_b}B parameters)"
-                )
+                description = f"{model.name} ({model.size_b}B parameters)"
                 models[model_id] = description
         return models
 
@@ -255,20 +255,17 @@ class BenchmarkConfig(BaseModel):
 
         """
         profile = self.get_profile(profile_name)
-        
+
         # Find the family
         family = next(
             (f for f in self.model_families if f.name == profile.model_family), None
         )
         if family is None:
-            raise ValueError(
-                f"Model family '{profile.model_family}' not found")
+            raise ValueError(f"Model family '{profile.model_family}' not found")
 
         return family.models
 
-    def find_model(
-        self: Self, family_name: str, model_name: str
-    ) -> ModelDefinition:
+    def find_model(self: Self, family_name: str, model_name: str) -> ModelDefinition:
         """
         Find a model by family name and model name.
 
@@ -287,8 +284,7 @@ class BenchmarkConfig(BaseModel):
 
         """
         # Find the family
-        family = next(
-            (f for f in self.model_families if f.name == family_name), None)
+        family = next((f for f in self.model_families if f.name == family_name), None)
         if family is None:
             raise ValueError(f"Model family '{family_name}' not found")
 

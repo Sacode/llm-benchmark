@@ -98,3 +98,8 @@ Consider environment_details for context.
 Wait for user confirmation after each tool use.
 Always use tools to communicate with the user.
 Don't output code to the user, use tools to make changes to files.
+Don't leave comments in the code about your actions.
+Don't leave unnecessary comments in the code.
+Don't write new tests, demos, and documentation unless you've been explicitly asked to.
+Follow the approaches taken in the project.
+Clean up the extra code behind you.

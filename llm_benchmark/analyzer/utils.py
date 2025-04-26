@@ -1,12 +1,13 @@
+"""Utility functions for analyzing benchmark results."""
+
 import os
 import re
-
-import numpy as np
+from pathlib import Path
 
 from .constants import get_results_dir
 
 
-def find_latest_results_file(base_dir: str | None = None) -> str:
+def find_latest_results_file(base_dir: Path | None = None) -> Path:
     """
     Try to find the latest results file (timestamped or not).
 
@@ -32,50 +33,26 @@ def find_latest_results_file(base_dir: str | None = None) -> str:
 
     """
     results_dir = get_results_dir(base_dir)
-    
+
     # Look for timestamped subdirs, pick the latest, else fallback to default
     if not os.path.exists(results_dir):
         os.makedirs(results_dir)  # Ensure results dir exists
 
-    subdirs = [d for d in os.listdir(results_dir) if os.path.isdir(
-        os.path.join(results_dir, d))]
+    subdirs = [
+        d
+        for d in os.listdir(results_dir)
+        if os.path.isdir(os.path.join(results_dir, d))
+    ]
     timestamped = sorted(
-        [d for d in subdirs if re.match(r"\d{8}_\d{6}", d)], reverse=True)
+        [d for d in subdirs if re.match(r"\d{8}_\d{6}", d)], reverse=True
+    )
     if timestamped:
-        candidate = os.path.join(
-            results_dir, timestamped[0], "benchmark_results.json")
+        candidate = os.path.join(results_dir, timestamped[0], "benchmark_results.json")
         if os.path.exists(candidate):
-            return candidate
-    
+            return Path(candidate)
+
     default_results = os.path.join(results_dir, "benchmark_results.json")
     if os.path.exists(default_results):
-        return default_results
-    
+        return Path(default_results)
+
     raise FileNotFoundError(f"No benchmark_results.json found in {results_dir}")
-
-
-def parse_model_size(model_name: str) -> float:
-    """
-    Parse model size in billions (B) or millions (M) from a model name string.
-
-    Parameters
-    ----------
-    model_name : str
-        The name of the model (e.g., "Qwen2.5-0.5B-Instruct-GPTQ-Int4").
-
-    Returns
-    -------
-    float
-        The model size in billions of parameters, or np.nan if not found.
-
-    """
-    # Try to extract model size in B (billion) from model name
-    match = re.search(r"(\d+(?:\.\d+)?)[Bb]", model_name)
-    if match:
-        return float(match.group(1))
-    # Try to extract in M (million)
-    match = re.search(r"(\d+(?:\.\d+)?)[Mm]", model_name)
-    if match:
-        # Convert millions to billions
-        return float(match.group(1)) / 1000
-    return np.nan

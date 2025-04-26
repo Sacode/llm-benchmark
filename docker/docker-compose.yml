@@ -5,9 +5,11 @@ services:
       dockerfile: docker/Dockerfile
     volumes:
       - ../results:/app/results
+      - ../config.yaml:/app/config.yaml
     environment:
-      - PYTHONUNBUFFERED=1
-    restart: unless-stopped
+      - VLLM_LOGGING_LEVEL=ERROR
+    restart: no
+    command: ["run"]
     deploy:
       resources:
         reservations:

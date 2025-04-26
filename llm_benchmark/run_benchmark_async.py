@@ -1,3 +1,5 @@
+"""Asynchronous benchmark runner for LLM performance evaluation."""
+
 import asyncio
 import datetime
 import logging
@@ -73,10 +75,10 @@ prompt_len = 100
 gpu_memory_utilization = 0.8
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     os.environ["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
     os.environ["VLLM_LOGGING_LEVEL"] = "ERROR"
-    from llm_benchmark.benchmark.benchmark_runner import run_all
+    from llm_benchmark.benchmark.benchmark_suite import run_all
 
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     output_results_path = os.path.join(output_path, timestamp)
@@ -89,12 +91,10 @@ if __name__ == '__main__':
                 context_lengths,
                 batch_sizes,
                 prompt_len,
-                engine_args={
-                    "gpu_memory_utilization": gpu_memory_utilization
-                },
+                engine_args={"gpu_memory_utilization": gpu_memory_utilization},
                 output_path=output_results_path,
                 benchmark_type=BenchmarkType.SAMPLED,
-                complexity_limit=12 * 1e9 * gpu_memory_utilization,
+                complexity_limit=int(12 * 1e9 * gpu_memory_utilization),
                 collect_outputs=False,
             )
         )

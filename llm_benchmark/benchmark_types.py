@@ -1,12 +1,40 @@
+"""Type definitions and utilities for LLM benchmark models and results."""
+
 import datetime
+from enum import Enum
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, Field
 
+T = TypeVar("T")
 
-def todict(obj, classkey=None) -> object:
+
+class DictConvertible(Protocol):
+    """Protocol for objects that can be converted to dict."""
+
+    def _ast(self) -> dict[str, Any]:
+        """Convert object to dict using its _ast method."""
+        ...
+
+
+def todict(
+    obj: DictConvertible | list[Any] | str | datetime.datetime | T,
+    classkey: str | None = None,
+) -> dict[str, Any] | list[Any] | str | T:
+    """
+    Recursively convert an object to a dictionary representation.
+
+    Args:
+        obj: The object to convert to dict
+        classkey: Optional key to store the class name under
+
+    Returns:
+        Dictionary representation of the object
+
+    """
     if isinstance(obj, dict):
         data = {}
-        for (k, v) in obj.items():
+        for k, v in obj.items():
             data[k] = todict(v, classkey)
         return data
     elif hasattr(obj, "_ast"):
@@ -14,9 +42,11 @@ def todict(obj, classkey=None) -> object:
     elif hasattr(obj, "__iter__") and not isinstance(obj, str):
         return [todict(v, classkey) for v in obj]
     elif hasattr(obj, "__dict__"):
-        data = dict([(key, todict(value, classkey))
-                     for key, value in obj.__dict__.items()
-                     if not callable(value) and not key.startswith('_')])
+        data = {
+            key: todict(value, classkey)
+            for key, value in obj.__dict__.items()
+            if not callable(value) and not key.startswith("_")
+        }
         if classkey is not None and hasattr(obj, "__class__"):
             data[classkey] = obj.__class__.__name__
         return data
@@ -26,10 +56,20 @@ def todict(obj, classkey=None) -> object:
         return obj
 
 
+class BenchmarkType(str, Enum):
+    """Type of benchmark to run."""
+
+    FULL = "full"
+    MINIMAL = "minimal"
+    SAMPLED = "sampled"
+
+
 class ModelDefinition(BaseModel):
     """Model definition for the benchmark."""
 
     class Config:
+        """Pydantic model configuration."""
+
         frozen = True
 
     name: str = Field(

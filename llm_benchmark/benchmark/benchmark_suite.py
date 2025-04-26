@@ -1,3 +1,5 @@
+"""Benchmark suite for running multiple LLM benchmarks with different configurations."""
+
 import asyncio
 import logging
 import os
@@ -6,13 +8,12 @@ from vllm import AsyncEngineArgs
 
 from llm_benchmark.benchmark.benchmark import Benchmark
 from llm_benchmark.benchmark.benchmark_planner import generate_benchmark_plan
-from llm_benchmark.benchmark.benchmark_types import (
+from llm_benchmark.benchmark.collect_env import get_env_info
+from llm_benchmark.benchmark.models import (
     BenchmarkResult,
     BenchmarkSuiteResult,
-    BenchmarkType,
 )
-from llm_benchmark.benchmark.collect_env import get_env_info
-from llm_benchmark.benchmark_types import ModelDefinition
+from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -25,44 +26,71 @@ async def run_all(
     engine_args: dict[str, object],
     output_path: str,
     benchmark_type: BenchmarkType = BenchmarkType.FULL,
-    complexity_limit: int = None,
-    collect_outputs: bool = False
+    complexity_limit: int | None = None,
+    collect_outputs: bool = False,
 ) -> BenchmarkSuiteResult:
+    """
+    Run all benchmarks in the suite according to the specified configuration.
 
+    Args:
+        models: List of model definitions to benchmark
+        context_lengths: List of context lengths to test
+        batch_sizes: List of batch sizes to test
+        prompt_len: Length of prompt to use
+        engine_args: Engine configuration arguments
+        output_path: Path to save results
+        benchmark_type: Type of benchmark to run
+        complexity_limit: Optional complexity limit for benchmark planning
+        collect_outputs: Whether to collect model outputs
+
+    Returns:
+        BenchmarkSuiteResult containing all benchmark results
+
+    """
     logger.info("Benchmarking suite...")
     env_info = get_env_info()
 
     results: BenchmarkSuiteResult = BenchmarkSuiteResult(
-        env_info=env_info,
+        env_info=env_info._asdict(),
         benchmark_results=[],
     )
 
     plan = generate_benchmark_plan(
-        models, context_lengths, batch_sizes, prompt_len, complexity_limit, benchmark_type)
+        models,
+        context_lengths,
+        batch_sizes,
+        prompt_len,
+        complexity_limit,
+        benchmark_type,
+    )
 
     for benchmark_settings in plan:
-        benchmark_engine_args = AsyncEngineArgs(
-            **engine_args,
+        merged_engine_args = dict(engine_args)
+        merged_engine_args.update(
             model=benchmark_settings.model.name,
             max_num_seqs=benchmark_settings.batch_size,
             max_model_len=benchmark_settings.context_length,
             enable_prefix_caching=False,
             # kv_cache_dtype="fp8",
         )
+        benchmark_engine_args = AsyncEngineArgs(**merged_engine_args)
 
         logger.info(
-            f"--- Running benchmark for model {benchmark_settings.model}, context length {benchmark_settings.context_length}, batch size {benchmark_settings.batch_size}..."
+            "--- Running benchmark for model %s, context length %s, batch size %s...",
+            benchmark_settings.model,
+            benchmark_settings.context_length,
+            benchmark_settings.batch_size,
         )
-        async with Benchmark(benchmark_settings, benchmark_engine_args, collect_outputs=collect_outputs) as benchmark:
+        async with Benchmark(
+            benchmark_settings, benchmark_engine_args, collect_outputs=collect_outputs
+        ) as benchmark:
             try:
                 result = await benchmark.run()
             except (KeyboardInterrupt, asyncio.CancelledError):
                 logger.info("Benchmark interrupted.")
                 raise
             except BaseException as e:
-                logger.error(
-                    f"Error running benchmark:\n{e}"
-                )
+                logger.error(f"Error running benchmark:\n{e}")
                 result = BenchmarkResult(
                     benchmark_settings=benchmark_settings,
                     engine_args=engine_args,
@@ -77,8 +105,7 @@ async def run_all(
         results.benchmark_results.append(result)
 
         # Save preliminary results to file
-        output_file = os.path.join(
-            output_path, "benchmark_results.json")
+        output_file = os.path.join(output_path, "benchmark_results.json")
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(results.model_dump_json(indent=2))
 

@@ -1,20 +1,44 @@
+"""
+Benchmark analysis workflow orchestration.
+
+This module coordinates the complete analysis of LLM benchmark results including:
+- Data loading and preprocessing
+- Performance metric calculation
+- Visualization generation
+- Scaling analysis
+- Empirical model training
+"""
+
 import json
 import logging
-import os
 import warnings
+from pathlib import Path
 
 import seaborn as sns
 from sklearn.exceptions import ConvergenceWarning
 
 # Import from newly created modules
-from .analysis import train_and_evaluate_models
-from .constants import (
-    RESULTS_DIR,
+from llm_benchmark.analyzer.constants import (
+    DEFAULT_RESULTS_DIR as RESULTS_DIR,
 )
-from .loader import load_results, save_summary
-from .plotter import plot_latency_vs_batch, plot_tps_vs_batch
-from .processor import preprocess_data, summarize_data
-from .scaler import scaling_analysis
+from llm_benchmark.analyzer.loader import load_results
+from llm_benchmark.analyzer.models import (
+    SummaryDataSchema,
+    TrainDataSchema,
+    FeaturesDataSchema,
+)
+from llm_benchmark.analyzer.performance_models.base import BasePerformanceModel
+from llm_benchmark.analyzer.performance_models.log_linear import (
+    LogLinearModel,
+    SimplifiedLogLinearModel,
+)
+from llm_benchmark.analyzer.performance_models.segmented import (
+    SegmentedExperimentalModel,
+    SegmentedModel,
+)
+from llm_benchmark.analyzer.plotter import plot_latency_vs_batch, plot_tps_vs_batch
+from llm_benchmark.analyzer.processor import preprocess_data
+from llm_benchmark.analyzer.scaler import scaling_analysis
 
 # Suppress ConvergenceWarning for Ridge if alpha is small or iterations are limited
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
@@ -24,13 +48,10 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-
-
-
-def main(results_dir: str = None):
+def main(results_dir: str | Path | None = None) -> None:
     """
     Orchestrate the complete benchmark analysis workflow.
-    
+
     This function coordinates the entire benchmark analysis process including:
     1. Loading and validating benchmark results
     2. Preprocessing and calculating metrics
@@ -39,10 +60,10 @@ def main(results_dir: str = None):
     5. Performing scaling analysis
     6. Training empirical models
     7. Saving all results to output files
-    
+
     Args:
         results_dir: Optional path to directory for results. If None, uses default.
-    
+
     The workflow includes:
     - Loading the latest benchmark results JSON file
     - Calculating performance metrics (TPS, Latency, etc.)
@@ -51,10 +72,10 @@ def main(results_dir: str = None):
     - Analyzing scaling relationships using power law fits
     - Training and evaluating empirical models
     - Saving all results to CSV, JSON and image files
-    
+
     Returns:
         None: All results are saved to files rather than returned
-        
+
     Raises:
         FileNotFoundError: If no benchmark results file is found
         ValueError: If input data is invalid or missing required columns
@@ -62,47 +83,116 @@ def main(results_dir: str = None):
 
     """
     logger.info("Starting benchmark analysis workflow")
-    results_dir = results_dir or RESULTS_DIR
-    os.makedirs(results_dir, exist_ok=True)
+    results_dir = Path(results_dir or RESULTS_DIR)
+    results_dir.mkdir(parents=True, exist_ok=True)
 
-    df, results_file = load_results(results_dir)
-    if df is None:
+    raw_data, results_file = load_results(results_dir)
+    results_dir = results_file.parent
+
+    if raw_data is None:
         logger.error("No valid benchmark results found - exiting analysis")
         return
 
-    try:
-        df = preprocess_data(df)
-        summary = summarize_data(df)
-        save_summary(summary, results_dir)
+    df = preprocess_data(raw_data)
+    df.to_csv(results_dir / "benchmark_results.csv", index=False)
 
-        logger.info("Generating performance visualizations")
-        sns.set_theme(style="whitegrid")
-        plot_tps_vs_batch(df, results_dir)
-        plot_latency_vs_batch(df, results_dir)
+    # Summarize data with grouping by model_name and calculating required statistics
+    summary = (
+        df.groupby("model_name")
+        .agg(
+            avg_tps=("output_tps", "mean"),
+            avg_latency=("output_token_latency", "mean"),
+            avg_prompt_tps=("prompt_tps", "mean"),
+            model_size_b=("model_size_b", "first"),
+        )
+        .reset_index()
+    )
 
-        scaling_results = scaling_analysis(summary)
-        empirical_models = train_and_evaluate_models(df)
+    # Validate summary DataFrame schema after creation
+    summary = SummaryDataSchema.validate(summary)
+    summary.to_csv(results_dir / "benchmark_summary.csv", index=False)
 
-        analysis_output = {
-            "source_file": results_file,
-            "summary_statistics": summary.to_dict(orient='records'),
-            "scaling_analysis": scaling_results,
-            "empirical_models": empirical_models
-        }
+    logger.info("Generating performance visualizations")
+    sns.set_theme(style="whitegrid")
+    plot_tps_vs_batch(df, results_dir)
+    plot_latency_vs_batch(df, results_dir)
 
-        analysis_json_path = os.path.join(results_dir, "analysis_results.json")
-        try:
-            with open(analysis_json_path, 'w') as f:
-                json.dump(analysis_output, f, indent=4)
-            logger.info(f"Analysis results saved to: {analysis_json_path}")
-        except Exception as e:
-            logger.error(f"Error saving analysis JSON: {e}")
-            raise
+    scaling_results = scaling_analysis(summary)
 
-        logger.info("Benchmark analysis completed successfully")
-    except Exception as e:
-        logger.error(f"Error during benchmark analysis: {e}")
-        raise
+    train_df = TrainDataSchema.empty()
+    train_df["model_name"] = df["model_name"]
+    train_df["model_size_b"] = df["model_size_b"]
+    train_df["model_bits_per_param"] = df["model_bits_per_param"]
+    train_df["context_length"] = df["context_length"]
+    train_df["batch_size"] = df["batch_size"]
+    train_df["seq_length"] = df["output_length"]
+    train_df["tokens_total"] = df["output_tokens"]
+    train_df["target"] = df["output_tps"]
+    train_df = train_df.copy()
+
+    segmented_experimental = SegmentedExperimentalModel()
+    performance_models: list[BasePerformanceModel] = [
+        LogLinearModel(),
+        SimplifiedLogLinearModel(),
+        SegmentedModel(),
+        segmented_experimental,
+    ]
+
+    trains_results = {
+        pm.model_slug: pm.train(train_df).model_dump() for pm in performance_models
+    }
+
+    analysis_output = {
+        "source_file": str(results_file),
+        "summary_statistics": summary.to_dict(orient="records"),
+        "scaling_analysis": scaling_results,
+        "empirical_models": trains_results,
+    }
+
+    with open(results_dir / "analysis_results.json", "w") as f:
+        json.dump(analysis_output, f, indent=4)
+
+    for pm in performance_models:
+        pm.visualize(train_df, results_dir / f"{pm.model_slug}_fit.png")
+
+    by_model_df_builder = (
+        train_df[["model_name", "model_size_b", "model_bits_per_param"]]
+        .drop_duplicates()
+        .copy()
+    )
+    by_model_df_builder["context_length"] = 1024
+    by_model_df_builder["batch_size"] = 1
+    by_model_df_builder["seq_length"] = 1024
+    by_model_df_builder["tokens_total"] = (
+        by_model_df_builder["batch_size"] * by_model_df_builder["seq_length"]
+    )
+
+    by_model_df = FeaturesDataSchema.validate(by_model_df_builder)
+
+    seq_lengths = [1024, 1024 * 8, 1024 * 8**2]
+
+    scaling_df = by_model_df["model_name"].to_frame()
+    scaling_df["tps_b1_s1024"] = segmented_experimental.predict(by_model_df)
+
+    for seq_length in seq_lengths:
+        scaling_df[f"b_max_s{seq_length}"] = by_model_df["model_size_b"].apply(
+            lambda ms, sl=seq_length, pm=segmented_experimental: pm.calc_batch_scaling(
+                ms, sl
+            )
+        )
+
+        by_model_df["context_length"] = seq_length
+        by_model_df["batch_size"] = scaling_df[f"b_max_s{seq_length}"]
+        by_model_df["seq_length"] = seq_length
+        by_model_df["tokens_total"] = scaling_df[f"b_max_s{seq_length}"] * seq_length
+        scaling_df[f"b_max_s{seq_length}_tps"] = segmented_experimental.predict(
+            by_model_df
+        )
+
+    scaling_df.to_csv(results_dir / "scaling.csv")
+
+    logger.info(f"Analysis results saved to: {results_dir}")
+    logger.info("Benchmark analysis completed successfully")
 
 
 if __name__ == "__main__":

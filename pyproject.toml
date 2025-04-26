@@ -10,18 +10,33 @@ dependencies = [
     "matplotlib",
     "numpy",
     "pyyaml",
+    "pydantic",
+    "scikit-learn",
     "scipy",
     "tqdm",
-    "pydantic",
     "vllm>=0.8.3",
     "seaborn>=0.13.2",
+    "pip>=25.0.1",
+    "pandera>=0.23.1",
+    "optype[numpy]>=0.9.3",
 ]
 
 [[project.authors]]
 name = "Dmitriy Safonov"
 
 [dependency-groups]
-dev = ["uv>=0.1.0", "ruff", "mypy", "pytest", "build", "twine"]
+dev = [
+    "uv>=0.1.0",
+    "ruff",
+    "mypy",
+    "pytest",
+    "build",
+    "twine",
+    "pandera[mypy]>=0.23.1",
+    "types-pyyaml>=6.0.12.20250402",
+    "microsoft-python-type-stubs",
+    "scipy-stubs>=1.15.2.2",
+]
 
 lint = ["ruff", "mypy"]
 test = ["pytest"]
@@ -68,4 +83,7 @@ python_version = "3.12"
 strict = true
 ignore_missing_imports = true
 exclude = "(\\.venv|build|dist|__pycache__|_old_code)"
-plugins = ["pydantic.mypy"]
+plugins = ["pydantic.mypy", "pandera.mypy", "numpy.typing.mypy_plugin"]
+
+[tool.uv.sources]
+microsoft-python-type-stubs = { git = "https://github.com/microsoft/python-type-stubs.git" }

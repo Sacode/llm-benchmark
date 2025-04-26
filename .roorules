@@ -11,26 +11,19 @@ A comprehensive framework for benchmarking Large Language Models (LLMs) with a f
 ## Technology Stack
 
 - **Language**: Python 3.10+
-- **Package Management**: UV for fast, reliable dependency resolution
-- **Build System**: Flit for simplified Python packaging
+- **Package Management**: UV
+- **Build System**: Flit
 - **Containerization**: Docker
 - **Testing**: Python's unittest framework
-- **Data Validation**: Pydantic V2 for data parsing and validation with type annotations
+- **Data Validation**: Pydantic V2 for data parsing and validation with type annotations, Pandera for pandas
 
 ## Project Structure
 
 - **llm_benchmark/**: Core package
   - **analyzer/**: Analysis, plotting, scaling, visualization
   - **benchmark/**: Benchmark logic, planning, running, metrics
-  - **benchmark_types.py**: Shared types and model definitions
   - **cli.py**: CLI
   - **config.py**: Configuration models and logic
-  - **run_benchmark_async.py**: Async benchmark execution
-- **docker/**: Containerization setup
-- **docs/**: Documentation
-- **results/**: Benchmark results storage
-- **scripts/**: Utility scripts
-- **tests/**: Test suite
 
 ## Key Commands
 
@@ -44,10 +37,9 @@ A comprehensive framework for benchmarking Large Language Models (LLMs) with a f
 - **Configuration**: YAML-based with profiles for different benchmark scenarios
 - **Code Style**: Enforced by ruff and mypy with strict type checking
 - **Documentation**: Minimal docstrings for public members only. Documentation should be concise and to the point
-- **Results**: Stored in the results/ directory with JSON data and visualization files
-- **Metrics Naming**: Consistent use of "tokens per second" as the primary performance metric
-- **Scaling Analysis**: Power trend formula (y = a × x^b) for analyzing performance vs. model size
-- **Data Structures**: All data structures must be implemented as Pydantic classes rather than dictionaries, dataclasses, or other similar structures
+- **Data Structures**: All data structures must be implemented as Pydantic or Pandera classes rather than dictionaries, dataclasses, or other similar structures
 - **Type Definitions**: Types must be defined in separate files (e.g., `models.py`) within each module
 - **Code Simplicity**: Follow the KISS principle (Keep It Simple). Code should be straightforward and understandable. Avoid unnecessary design patterns and over-engineering
 - **Pydantic Validation**: Always use the simplest validation approach with Pydantic V2, such as Field constraints instead of custom validators whenever possible
+- **Type Safe**: Don't use Any, use specific types
+- **Error handling**: Minimal
