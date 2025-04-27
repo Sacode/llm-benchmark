@@ -717,7 +717,6 @@ GPU Topology:
 
 
 def pretty_str(envinfo: SystemEnv) -> str:
-
     def replace_nones(
         dct: dict[str, Any], replacement: str = "Could not collect"
     ) -> dict[str, str]:

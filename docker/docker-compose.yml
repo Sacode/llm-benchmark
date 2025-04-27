@@ -4,10 +4,16 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
     volumes:
+      - ../.cache:/app/.cache
       - ../results:/app/results
       - ../config.yaml:/app/config.yaml
     environment:
       - VLLM_LOGGING_LEVEL=ERROR
+      - XDG_CACHE_HOME=/app/.cache
+      # - HF_HOME=/app/.cache/huggingface
+      - HF_HUB_DISABLE_TELEMETRY=1
+      # - HF_TOKEN=
+      # - HF_HUB_OFFLINE=1
     restart: no
     command: ["run"]
     deploy:

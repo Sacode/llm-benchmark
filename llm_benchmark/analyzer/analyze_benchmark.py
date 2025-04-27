@@ -17,15 +17,12 @@ from pathlib import Path
 import seaborn as sns
 from sklearn.exceptions import ConvergenceWarning
 
-# Import from newly created modules
-from llm_benchmark.analyzer.constants import (
-    DEFAULT_RESULTS_DIR as RESULTS_DIR,
-)
 from llm_benchmark.analyzer.loader import load_results
 from llm_benchmark.analyzer.models import (
+    FeaturesDataSchema,
+    ScalingDataSchema,
     SummaryDataSchema,
     TrainDataSchema,
-    FeaturesDataSchema,
 )
 from llm_benchmark.analyzer.performance_models.base import BasePerformanceModel
 from llm_benchmark.analyzer.performance_models.log_linear import (
@@ -35,6 +32,10 @@ from llm_benchmark.analyzer.performance_models.log_linear import (
 from llm_benchmark.analyzer.performance_models.segmented import (
     SegmentedExperimentalModel,
     SegmentedModel,
+)
+from llm_benchmark.analyzer.performance_models.visualize import (
+    visualize_fit,
+    visualize_scaling_results,
 )
 from llm_benchmark.analyzer.plotter import plot_latency_vs_batch, plot_tps_vs_batch
 from llm_benchmark.analyzer.processor import preprocess_data
@@ -48,7 +49,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def main(results_dir: str | Path | None = None) -> None:
+def main(results_dir: Path) -> None:
     """
     Orchestrate the complete benchmark analysis workflow.
 
@@ -83,8 +84,6 @@ def main(results_dir: str | Path | None = None) -> None:
 
     """
     logger.info("Starting benchmark analysis workflow")
-    results_dir = Path(results_dir or RESULTS_DIR)
-    results_dir.mkdir(parents=True, exist_ok=True)
 
     raw_data, results_file = load_results(results_dir)
     results_dir = results_file.parent
@@ -117,7 +116,7 @@ def main(results_dir: str | Path | None = None) -> None:
     plot_tps_vs_batch(df, results_dir)
     plot_latency_vs_batch(df, results_dir)
 
-    scaling_results = scaling_analysis(summary)
+    scaling_results = scaling_analysis(summary, results_dir)
 
     train_df = TrainDataSchema.empty()
     train_df["model_name"] = df["model_name"]
@@ -153,7 +152,7 @@ def main(results_dir: str | Path | None = None) -> None:
         json.dump(analysis_output, f, indent=4)
 
     for pm in performance_models:
-        pm.visualize(train_df, results_dir / f"{pm.model_slug}_fit.png")
+        visualize_fit(train_df, pm, results_dir / f"{pm.model_slug}_fit.png")
 
     by_model_df_builder = (
         train_df[["model_name", "model_size_b", "model_bits_per_param"]]
@@ -171,7 +170,7 @@ def main(results_dir: str | Path | None = None) -> None:
 
     seq_lengths = [1024, 1024 * 8, 1024 * 8**2]
 
-    scaling_df = by_model_df["model_name"].to_frame()
+    scaling_df = by_model_df[["model_name", "model_size_b"]].copy()
     scaling_df["tps_b1_s1024"] = segmented_experimental.predict(by_model_df)
 
     for seq_length in seq_lengths:
@@ -189,7 +188,12 @@ def main(results_dir: str | Path | None = None) -> None:
             by_model_df
         )
 
-    scaling_df.to_csv(results_dir / "scaling.csv")
+    scaling_df_validated = ScalingDataSchema.validate(scaling_df)
+    scaling_df_validated = scaling_df_validated.sort_values("model_size_b")
+
+    scaling_csv_path = results_dir / "scaling.csv"
+    scaling_df_validated.to_csv(scaling_csv_path)
+    visualize_scaling_results(scaling_df_validated, results_dir)
 
     logger.info(f"Analysis results saved to: {results_dir}")
     logger.info("Benchmark analysis completed successfully")

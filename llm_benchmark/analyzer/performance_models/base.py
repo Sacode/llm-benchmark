@@ -17,7 +17,10 @@ class TrainingResults(BaseModel):
     """Class to hold training results."""
 
     r2: float
+    r2_log: float
     mae: float
+    mape: float
+    rmsle: float
     params: dict[str, object]
     extra: dict[str, Any]
 
@@ -46,3 +49,7 @@ class BasePerformanceModel(ABC):
 
     def calc_batch_scaling(self, model_size_b: int, seq_length: int) -> float:
         return -1
+
+    @abstractmethod
+    def get_formula(self) -> str:
+        pass

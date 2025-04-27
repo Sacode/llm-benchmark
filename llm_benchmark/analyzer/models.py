@@ -48,4 +48,17 @@ class SummaryDataSchema(pa.DataFrameModel):
     avg_tps: float = pa.Field(ge=0)
     avg_latency: float = pa.Field(ge=0)
     avg_prompt_tps: float = pa.Field(ge=0)
+
+
+class ScalingDataSchema(pa.DataFrameModel):
+    """Schema for scaling analysis results DataFrame."""
+
+    model_name: str = pa.Field()
     model_size_b: float = pa.Field(ge=0)
+    tps_b1_s1024: float = pa.Field(ge=0)
+    b_max_s1024: float = pa.Field(ge=0)
+    b_max_s1024_tps: float = pa.Field(ge=0)
+    b_max_s8192: float = pa.Field(ge=0)
+    b_max_s8192_tps: float = pa.Field(ge=0)
+    b_max_s65536: float = pa.Field(ge=0)
+    b_max_s65536_tps: float = pa.Field(ge=0)

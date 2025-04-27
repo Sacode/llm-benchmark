@@ -4,7 +4,11 @@ import os
 import re
 from pathlib import Path
 
-from .constants import get_results_dir
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+"""Base directory path where the analyzer module is located."""
+
+DEFAULT_RESULTS_DIR = os.path.join(BASE_DIR, "..", "..", "results")
+"""Default directory path where benchmark results and analysis files are stored."""
 
 
 def find_latest_results_file(base_dir: Path | None = None) -> Path:
@@ -32,7 +36,7 @@ def find_latest_results_file(base_dir: Path | None = None) -> Path:
         If no 'benchmark_results.json' file can be found.
 
     """
-    results_dir = get_results_dir(base_dir)
+    results_dir = base_dir if base_dir else Path(DEFAULT_RESULTS_DIR)
 
     # Look for timestamped subdirs, pick the latest, else fallback to default
     if not os.path.exists(results_dir):

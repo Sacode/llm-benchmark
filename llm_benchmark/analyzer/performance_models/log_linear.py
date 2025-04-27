@@ -11,7 +11,12 @@ from numpy.typing import NDArray
 from pandera.typing import DataFrame
 from pydantic import BaseModel
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    r2_score,
+    root_mean_squared_log_error,
+)
 
 from llm_benchmark.analyzer.models import (
     FeaturesDataSchema,
@@ -99,12 +104,13 @@ class BaseLinearModel(BasePerformanceModel):
         )
 
         y_pred = self._predict(x)
-        r2 = r2_score(y, y_pred)
-        mae = mean_absolute_error(y, y_pred)
 
         return TrainingResults(
-            r2=r2,
-            mae=mae,
+            r2=r2_score(y, y_pred),
+            r2_log=r2_score(np.log1p(y), np.log1p(y_pred)),
+            mae=mean_absolute_error(y, y_pred),
+            mape=mean_absolute_percentage_error(y, y_pred),
+            rmsle=root_mean_squared_log_error(y, y_pred),
             params=self.params.model_dump(),
             extra={
                 "is_log": True,
@@ -116,6 +122,19 @@ class BaseLinearModel(BasePerformanceModel):
         x = self.get_x(df)
         y_pred = self._predict(x)
         return y_pred
+
+    def get_formula(self) -> str:
+        if self.params is None:
+            raise ValueError("Model parameters are not set. Train the model first.")
+
+        formula = f"TPS ≈ {np.expm1(self.params.intercept):.4f}"
+        for feature_name, coef in self.params.coefficients.items():
+            if coef >= 0:
+                formula += f" * {feature_name}^{coef:.4f}"
+            else:
+                formula += f" / {feature_name}^{abs(coef):.4f}"
+
+        return formula
 
     def visualize(self, df: DataFrame[TrainDataSchema], output_file: Path) -> None:
         """Visualize the log-linear model results."""

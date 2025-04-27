@@ -18,8 +18,6 @@ from scipy.optimize import curve_fit
 
 from llm_benchmark.analyzer.models import SummaryDataSchema
 
-from .constants import plot_lat_model, plot_tps_model
-
 # Configure logging at module level
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -97,6 +95,7 @@ def _create_scatter_fit_plot(
 
 def scaling_analysis(
     summary: DataFrame[SummaryDataSchema],
+    output_path: Path,
 ) -> dict[str, dict[str, float | str | dict[str, float]]]:
     """
     Perform scaling analysis for TPS and Latency vs Model Size with power law fits.
@@ -142,7 +141,7 @@ def scaling_analysis(
             title="Average TPS vs. Model Size",
             xlabel="Model Size (Billion Parameters)",
             ylabel="Average Tokens Per Second (TPS)",
-            output_path=plot_tps_model(),
+            output_path=output_path / "tps_vs_model_size.png",
             fit_func=power_law,
             initial_guess=initial_guess,
         )
@@ -181,7 +180,7 @@ def scaling_analysis(
             title="Average Latency vs. Model Size",
             xlabel="Model Size (Billion Parameters)",
             ylabel="Average Latency (seconds)",
-            output_path=plot_lat_model(),
+            output_path=output_path / "latency_vs_model_size.png",
             fit_func=power_law,
             initial_guess=initial_guess_lat,
         )

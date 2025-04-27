@@ -2,7 +2,7 @@ import logging
 from abc import abstractmethod
 from itertools import cycle
 from pathlib import Path
-from typing import Any, Generic, Self, TypeVar
+from typing import Generic, Self, TypeVar
 
 import numpy as np
 import optype.numpy as onp
@@ -13,12 +13,19 @@ from numpy.typing import NDArray
 from pandera.typing import DataFrame
 from pydantic import BaseModel
 from scipy.optimize import minimize
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    mean_squared_error,
+    r2_score,
+    root_mean_squared_log_error,
+)
 
 from llm_benchmark.analyzer.models import (
     FeaturesDataSchema,
     TrainDataSchema,
 )
+from llm_benchmark.analyzer.performance_models.visualize import visualize_fit
 
 from .base import BasePerformanceModel, TrainingResults
 
@@ -26,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 
 class BaseModelParams(BaseModel):
-
     def to_ndarray(self) -> onp.Array1D[np.float64]:
         """
         Convert the model parameters parameters to a list of floats.
@@ -100,12 +106,13 @@ class BaseSegmentedModel(Generic[ParamsT], BasePerformanceModel):
         self.params = self._train(x, y)
 
         y_pred = self.predict(x)
-        r2 = r2_score(y, y_pred)
-        mae = mean_absolute_error(y, y_pred)
 
         return TrainingResults(
-            r2=r2,
-            mae=mae,
+            r2=r2_score(y, y_pred),
+            r2_log=r2_score(np.log1p(y), np.log1p(y_pred)),
+            mae=mean_absolute_error(y, y_pred),
+            mape=mean_absolute_percentage_error(y, y_pred),
+            rmsle=root_mean_squared_log_error(y, y_pred),
             params=self.params.model_dump(),
             extra=self._get_extra(),
         )
@@ -119,7 +126,9 @@ class BaseSegmentedModel(Generic[ParamsT], BasePerformanceModel):
         """Calculate loss between true and predicted values."""
         self.params = self.params_type.from_ndarray(params)
         y_pred = self.predict(x)
-        loss = mean_squared_error(y, y_pred)
+        loss = mean_squared_error(
+            y, y_pred
+        )  # mean_squared_error, mean_squared_log_error, mean_absolute_percentage_error
         return float(loss)
 
 
@@ -261,6 +270,19 @@ class SegmentedModel(BaseSegmentedModel[SegmentedModelParams]):
 
         return tps  # type: ignore
 
+    def get_formula(self) -> str:
+        if self.params is None:
+            raise ValueError("Model parameters are not set. Train the model first.")
+
+        formula = (
+            f"TPS ≈ {self.params.c:.4f} * "
+            f"(P^{self.params.a:.4f} * N^{self.params.b:.4f})^(-1) * "
+            f"min(B^{self.params.alpha:.4f}, {self.params.b_max:.1f}^{self.params.alpha:.4f}) * "
+            f"(1 - {self.params.penalty_factor:.4f}*max(0, P*N*B - {self.params.threshold:.1f})/{self.params.threshold:.1f})"
+        )
+
+        return formula
+
     def visualize(
         self,
         df: DataFrame[TrainDataSchema],
@@ -297,7 +319,9 @@ class SegmentedModel(BaseSegmentedModel[SegmentedModelParams]):
 
         plot_df = df[["model_name", "batch_size", "seq_length", "target"]].copy()
         plot_df["target_pred"] = y_pred
-        plot_df["residuals"] = plot_df["target"] - plot_df["target_pred"]
+        plot_df["residuals"] = (
+            100 * (plot_df["target"] - plot_df["target_pred"]) / plot_df["target"]
+        )
 
         # Group data by unique combinations
         grouped = plot_df.groupby(["model_name", "batch_size", "seq_length"])
@@ -363,7 +387,7 @@ class SegmentedModel(BaseSegmentedModel[SegmentedModelParams]):
             y=0, color="r", linestyle="--", label="_nolegend_"
         )  # Zero residual line
         axes[1].set_xlabel("Predicted TPS")
-        axes[1].set_ylabel("Residuals (Actual - Predicted)")
+        axes[1].set_ylabel("Residuals (%)")
         axes[1].set_title("Segmented Physical Model: Residuals")
         axes[1].grid(True, alpha=0.3)
         axes[1].set_xlim(left=0)
@@ -536,6 +560,20 @@ class SegmentedExperimentalModel(BaseSegmentedModel[SegmentedExperimentalModelPa
 
         return tps  # type: ignore
 
+    def get_formula(self) -> str:
+        if self.params is None:
+            raise ValueError("Model parameters are not set. Train the model first.")
+
+        bmax_formula = f"{self.params.k_bmax:.4f} / (P^{self.params.d:.4f} * N^{self.params.e:.4f})"
+        formula = (
+            f"TPS ≈ {self.params.c:.4f} * "
+            f"(P^{self.params.a:.4f} * N^{self.params.b:.4f})^(-1) * "
+            f"min(B^{self.params.alpha:.4f}, ({bmax_formula})^{self.params.alpha:.4f}) * "
+            f"(1 - {self.params.penalty_factor:.4f}*max(0, P*N*B - {self.params.threshold:.1f})/{self.params.threshold:.1f})"
+        )
+
+        return formula
+
     def visualize(
         self,
         df: DataFrame[TrainDataSchema],
@@ -560,120 +598,4 @@ class SegmentedExperimentalModel(BaseSegmentedModel[SegmentedExperimentalModelPa
         if self.params is None:
             raise ValueError("Model parameters are not set. Train the model first.")
 
-        # Create a figure with 2 subplots
-        axes: list[Axes]
-        fig, axes = plt.subplots(1, 2, figsize=(15, 6))
-
-        # Prepare data for prediction
-        x_data = FeaturesDataSchema.validate(df)
-
-        # Make predictions
-        y_pred = self.predict(x_data)
-
-        plot_df = df[["model_name", "batch_size", "seq_length", "target"]].copy()
-        plot_df["target_pred"] = y_pred
-        plot_df["residuals"] = plot_df["target"] - plot_df["target_pred"]
-
-        # Group data by unique combinations
-        grouped = plot_df.groupby(["model_name", "batch_size", "seq_length"])
-
-        # Create distinct colors and markers
-        unique_groups = (
-            plot_df[["model_name", "batch_size", "seq_length"]]
-            .drop_duplicates()
-            .values.tolist()
-        )
-        n_groups = len(unique_groups)
-        palette = sns.color_palette("husl", n_groups)
-        markers = ["o", "s", "^", "D", "v", "<", ">", "p", "*", "h", "+", "x"]
-        marker_cycler = cycle(markers)
-
-        # Clear existing axes content if any
-        axes[0].clear()
-        axes[1].clear()
-
-        # Plotting loop for each unique combination
-        for i, (name, group) in enumerate(grouped):
-            model_name, batch_size, context_length = name
-            label = f"{model_name} (B={batch_size}, N={context_length})"
-            color = palette[i % len(palette)]
-            marker = next(marker_cycler)
-
-            # Plot Predicted vs Actual
-            axes[0].scatter(
-                group["target"],
-                group["target_pred"],
-                alpha=0.7,
-                color=color,
-                marker=marker,
-                label=label,
-            )
-
-            # Plot Residuals
-            axes[1].scatter(
-                group["target_pred"],
-                group["residuals"],
-                alpha=0.7,
-                color=color,
-                marker=marker,
-                label=label,
-            )
-
-        # --- Add common elements back to Plot 1 ---
-        max_val_actual = np.max(plot_df["target"]) if len(plot_df["target"]) > 0 else 1
-        max_val_pred = y_pred.max() if len(y_pred) > 0 else 1
-        max_val = max(max_val_actual, max_val_pred) * 1.1
-        axes[0].plot(
-            [0, max_val], [0, max_val], "r--", label="_nolegend_"
-        )  # Identity line
-        axes[0].set_xlabel("Actual TPS")
-        axes[0].set_ylabel("Predicted TPS")
-        axes[0].set_title("Segmented Experimental Model: Predicted vs Actual TPS")
-        axes[0].grid(True, alpha=0.3)
-        axes[0].set_xlim(left=0)
-        axes[0].set_ylim(bottom=0)
-
-        # --- Add common elements back to Plot 2 ---
-        axes[1].axhline(
-            y=0, color="r", linestyle="--", label="_nolegend_"
-        )  # Zero residual line
-        axes[1].set_xlabel("Predicted TPS")
-        axes[1].set_ylabel("Residuals (Actual - Predicted)")
-        axes[1].set_title("Segmented Experimental Model: Residuals")
-        axes[1].grid(True, alpha=0.3)
-        axes[1].set_xlim(left=0)
-
-        # Add legend to the first subplot, positioned outside
-        axes[0].legend(
-            title="Model (B=Batch Size, N=Context Length)",
-            # Position slightly outside top-right
-            bbox_to_anchor=(1.02, 1),
-            loc="upper left",
-            fontsize="x-small",  # Smaller font for potentially long legend
-            ncol=1,
-        )  # Single column legend
-
-        # Add model formula as text
-        bmax_formula = f"{self.params.k_bmax:.4f} / (P^{self.params.d:.4f} * N^{self.params.e:.4f})"
-        formula = (
-            f"TPS ≈ {self.params.c:.4f} * "
-            f"(P^{self.params.a:.4f} * N^{self.params.b:.4f})^(-1) * "
-            f"min(B^{self.params.alpha:.4f}, ({bmax_formula})^{self.params.alpha:.4f}) * "
-            f"(1 - {self.params.penalty_factor:.4f}*max(0, P*N*B - {self.params.threshold:.1f})/{self.params.threshold:.1f})"
-        )
-
-        plt.figtext(
-            0.45,
-            0.01,
-            f"Model: {formula}",
-            ha="center",
-            fontsize=9,
-            wrap=True,
-            bbox={"facecolor": "lightgray", "alpha": 0.5, "pad": 3},
-        )
-
-        # Adjust layout to prevent legend overlap and make space for formula
-        # Leave space on right and bottom
-        plt.tight_layout(rect=(0, 0.05, 0.80, 0.95))
-        plt.savefig(output_file)
-        plt.close()
+        return visualize_fit(df, self, output_file)

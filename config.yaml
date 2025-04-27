@@ -2,7 +2,14 @@ output_dir: "results"
 # https://docs.vllm.ai/en/latest/serving/engine_args.html
 default_vllm_engine_args:
   gpu_memory_utilization: 0.8
-default_profile: "qwen_full_12gb"
+  trust_remote_code: 1
+  disable_log_requests: 1
+  # enforce_eager: 0
+  # enable_chunked_prefill: 1
+  # tensor_parallel_size: 0
+  # pipeline_parallel_size: 0
+  # data_parallel_size: 0
+default_profile: "qwen_sampled_12gb"
 model_families:
   - name: "Qwen"
     models:
@@ -30,7 +37,11 @@ model_families:
 run_configs:
   - name: "default"
     context_lengths: [512, 1024, 2048, 4096, 8192, 16384]
-    batch_sizes: [8, 32, 64, 128, 512, 1024]
+    batch_sizes: [8, 32, 128, 512, 1024]
+    prompt_len: 100
+  - name: "dense"
+    context_lengths: [512, 1024, 2048, 4096, 8192, 16384]
+    batch_sizes: [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
     prompt_len: 100
 profiles:
   qwen_sampled_12gb:
@@ -45,3 +56,15 @@ profiles:
     benchmark_mode: "full"
     vllm_engine_args: {}
     complexity_limit: 12000000000
+  qwen_sampled_24gb:
+    model_family: "Qwen"
+    run_config: "default"
+    benchmark_mode: "sampled"
+    vllm_engine_args: {}
+    complexity_limit: 24000000000
+  qwen_full_24gb:
+    model_family: "Qwen"
+    run_config: "dense"
+    benchmark_mode: "full"
+    vllm_engine_args: {}
+    complexity_limit: 24000000000
