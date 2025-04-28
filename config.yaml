@@ -1,9 +1,10 @@
 output_dir: "results"
 # https://docs.vllm.ai/en/latest/serving/engine_args.html
 default_vllm_engine_args:
-  gpu_memory_utilization: 0.8
+  gpu_memory_utilization: 0.8 # default 0.9
   trust_remote_code: 1
   disable_log_requests: 1
+  enable_prefix_caching: False
   # enforce_eager: 0
   # enable_chunked_prefill: 1
   # tensor_parallel_size: 0
@@ -52,7 +53,7 @@ profiles:
     complexity_limit: 12000000000
   qwen_full_12gb:
     model_family: "Qwen"
-    run_config: "default"
+    run_config: "dense"
     benchmark_mode: "full"
     vllm_engine_args: {}
     complexity_limit: 12000000000

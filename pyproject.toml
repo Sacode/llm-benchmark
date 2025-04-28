@@ -43,11 +43,7 @@ test = ["pytest"]
 
 
 [project.scripts]
-llm-benchmark = "main:main"
-llm-run = "llm_benchmark.main:run"
-llm-init = "llm_benchmark.main:init"
-llm-list-profiles = "llm_benchmark.main:list_profiles"
-llm-list-models = "llm_benchmark.main:list_models"
+llm-benchmark = "llm_benchmark.cli:cli"
 
 
 [build-system]

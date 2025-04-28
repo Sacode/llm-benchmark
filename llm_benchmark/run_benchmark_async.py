@@ -94,7 +94,7 @@ if __name__ == "__main__":
                 engine_args={"gpu_memory_utilization": gpu_memory_utilization},
                 output_path=output_results_path,
                 benchmark_type=BenchmarkType.SAMPLED,
-                complexity_limit=int(12 * 1e9 * gpu_memory_utilization),
+                complexity_limit=int(12 * 1e9),
                 collect_outputs=False,
             )
         )

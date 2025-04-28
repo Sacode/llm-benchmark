@@ -60,7 +60,6 @@ class OutputCollector:
         """
         logger.info(f"{self._name}: Waiting for first token...")
         await self._first
-        logger.info(f"{self._name}: First token received.")
         result = self._first.result()
         if not isinstance(result, OutputMetrics):
             raise TypeError(f"Expected OutputMetrics, got {type(result)}")
@@ -76,7 +75,6 @@ class OutputCollector:
         """
         logger.info(f"{self._name}: Waiting for all tokens...")
         metrics = await self._done
-        logger.info(f"{self._name}: All tokens received.")
         return metrics
 
     async def _collect_response(
@@ -101,6 +99,7 @@ class OutputCollector:
                 self._first_done = True
                 self.first_token_time = output_metrics.time
                 self._first.set_result(output_metrics)
+                logger.info(f"{self._name}: First token received.")
             if self._collect_outputs:
                 self._outputs.append(output_metrics)
 
@@ -119,7 +118,7 @@ class OutputCollector:
         """
         await asyncio.gather(*tasks)
         self.end_time = time.monotonic_ns()
-        logger.info(f"{self._name}: All collection tasks done.")
+        logger.info(f"{self._name}: All tokens received.")
         return self._outputs
 
     def _start_collect(self) -> asyncio.Task[list[OutputMetrics]]:

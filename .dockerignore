@@ -7,15 +7,26 @@
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+*.egg-info/
+.devcontainer/
+.github/
+.DS_Store
+Thumbs.db
 
 # Version control
 .git/
 .gitignore
+.pre-commit-config.yaml
 
 # Build artifacts
+.roo/
 dist/
 build/
-*.egg-info/
+docker/
+scripts/
+.env
+.rooignore
+.roorules
 
 # Test and documentation
 tests/
@@ -27,10 +38,9 @@ docs/
 
 # Project-specific exclusions
 results/
-.DS_Store
-Thumbs.db
+.cache/
+package.json
 
 # Local development files
 .rooignore
 .roorules
-config.yaml

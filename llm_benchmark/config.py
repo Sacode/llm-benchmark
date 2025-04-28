@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 from typing import Self
 
 import yaml
@@ -79,7 +80,9 @@ class ProfileConfig(BaseModel):
 class BenchmarkConfig(BaseModel):
     """Main configuration model with common settings and profiles."""
 
-    output_dir: str = Field(default="results", description="Directory to save results")
+    output_dir: Path = Field(
+        default=Path("results"), description="Directory to save results"
+    )
 
     default_vllm_engine_args: dict[str, object] = Field(
         description="Default engine arguments for all profiles",

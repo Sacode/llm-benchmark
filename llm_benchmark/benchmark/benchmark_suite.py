@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+from typing import Any
 
 from vllm import AsyncEngineArgs
 
@@ -23,7 +24,7 @@ async def run_all(
     context_lengths: list[int],
     batch_sizes: list[int],
     prompt_len: int,
-    engine_args: dict[str, object],
+    engine_args: dict[str, Any],
     output_path: str,
     benchmark_type: BenchmarkType = BenchmarkType.FULL,
     complexity_limit: int | None = None,
@@ -55,6 +56,13 @@ async def run_all(
         benchmark_results=[],
     )
 
+    gpu_memory_utilization = 0.9
+    if engine_args["gpu_memory_utilization"] is not None:
+        gpu_memory_utilization = float(engine_args["gpu_memory_utilization"])
+
+    if complexity_limit:
+        complexity_limit = int(complexity_limit * gpu_memory_utilization)
+
     plan = generate_benchmark_plan(
         models,
         context_lengths,
@@ -70,13 +78,12 @@ async def run_all(
             model=benchmark_settings.model.name,
             max_num_seqs=benchmark_settings.batch_size,
             max_model_len=benchmark_settings.context_length,
-            enable_prefix_caching=False,
-            # kv_cache_dtype="fp8",
+            gpu_memory_utilization=gpu_memory_utilization,
         )
         benchmark_engine_args = AsyncEngineArgs(**merged_engine_args)
 
         logger.info(
-            "--- Running benchmark for model %s, context length %s, batch size %s...",
+            "Running benchmark for model %s, context length %s, batch size %s...",
             benchmark_settings.model,
             benchmark_settings.context_length,
             benchmark_settings.batch_size,
