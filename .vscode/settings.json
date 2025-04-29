@@ -1,8 +1,11 @@
 {
     "cSpell.words": [
+        "cooldown",
+        "GPTQ",
         "KVCACHE",
         "Ollama",
         "Qwen",
+        "todict",
         "vllm"
     ],
     "python.formatting.provider": "ruff",

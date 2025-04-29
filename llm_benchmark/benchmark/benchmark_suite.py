@@ -49,6 +49,11 @@ async def run_all(
 
     """
     logger.info("Benchmarking suite...")
+
+    if "use_v1" in engine_args:
+        logger.info(f"Using vLLM v1 engine: {engine_args["use_v1"]}")
+        os.environ["VLLM_USE_V1"] = str(engine_args.pop("use_v1"))
+
     env_info = get_env_info()
 
     results: BenchmarkSuiteResult = BenchmarkSuiteResult(
@@ -57,14 +62,24 @@ async def run_all(
     )
 
     gpu_memory_utilization = 0.9
-    if engine_args["gpu_memory_utilization"] is not None:
+    if "gpu_memory_utilization" in engine_args:
         gpu_memory_utilization = float(engine_args["gpu_memory_utilization"])
 
     if complexity_limit:
         complexity_limit = int(complexity_limit * gpu_memory_utilization)
 
+    kv_cache_bits_per_param = models[
+        0
+    ].bits_per_param  # TODO: fix this with ModelFamily
+
+    if "kv_cache_dtype" in engine_args:
+        kv_cache_dtype = str(engine_args["kv_cache_dtype"])
+        if kv_cache_dtype.startswith("fp8"):
+            kv_cache_bits_per_param = 8
+
     plan = generate_benchmark_plan(
         models,
+        kv_cache_bits_per_param,
         context_lengths,
         batch_sizes,
         prompt_len,
@@ -73,21 +88,26 @@ async def run_all(
     )
 
     for benchmark_settings in plan:
-        merged_engine_args = dict(engine_args)
-        merged_engine_args.update(
-            model=benchmark_settings.model.name,
-            max_num_seqs=benchmark_settings.batch_size,
-            max_model_len=benchmark_settings.context_length,
-            gpu_memory_utilization=gpu_memory_utilization,
-        )
-        benchmark_engine_args = AsyncEngineArgs(**merged_engine_args)
-
         logger.info(
             "Running benchmark for model %s, context length %s, batch size %s...",
             benchmark_settings.model,
             benchmark_settings.context_length,
             benchmark_settings.batch_size,
         )
+
+        try:
+            merged_engine_args = dict(engine_args)
+            merged_engine_args.update(
+                model=benchmark_settings.model.name,
+                max_num_seqs=benchmark_settings.batch_size,
+                max_model_len=benchmark_settings.context_length,
+                gpu_memory_utilization=gpu_memory_utilization,
+            )
+            benchmark_engine_args = AsyncEngineArgs(**merged_engine_args)
+        except Exception as e:
+            logger.error(f"Error creating engine_args:\n{e}")
+            raise
+
         async with Benchmark(
             benchmark_settings, benchmark_engine_args, collect_outputs=collect_outputs
         ) as benchmark:
@@ -104,7 +124,7 @@ async def run_all(
                     start_time=0,
                     end_time=0,
                     warmup=None,
-                    benchmark=None,
+                    benchmark_metrics=None,
                     cooldown=None,
                     success=False,
                     exception=e,

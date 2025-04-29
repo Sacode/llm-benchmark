@@ -19,6 +19,23 @@ from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
 logger: logging.Logger = logging.getLogger(__name__)
 
 
+class Model(BaseModel):
+    """Model definition for the benchmark."""
+
+    class Config:
+        """Pydantic model configuration."""
+
+        frozen = True
+
+    name: str = Field(
+        description="Name of the model",
+    )
+
+    size_b: float = Field(
+        description="Number of parameters in billions",
+    )
+
+
 class ModelFamily(BaseModel):
     """Model family for the benchmark."""
 
@@ -26,7 +43,17 @@ class ModelFamily(BaseModel):
         description="Name of the model family",
     )
 
-    models: list[ModelDefinition] = Field(
+    bits_per_param: int = Field(
+        default=16,
+        description="Number of bits per parameter",
+    )
+
+    quantization_bits: int | None = Field(
+        default=None,
+        description="Number of bits used for quantization",
+    )
+
+    models: list[Model] = Field(
         description="List of model definitions",
     )
 
@@ -241,7 +268,7 @@ class BenchmarkConfig(BaseModel):
                 models[model_id] = description
         return models
 
-    def get_profile_models(
+    def get_profile_modeldefinitions(
         self: Self, profile_name: str | None = None
     ) -> list[ModelDefinition]:
         """
@@ -266,39 +293,15 @@ class BenchmarkConfig(BaseModel):
         if family is None:
             raise ValueError(f"Model family '{profile.model_family}' not found")
 
-        return family.models
-
-    def find_model(self: Self, family_name: str, model_name: str) -> ModelDefinition:
-        """
-        Find a model by family name and model name.
-
-        Args:
-        ----
-            family_name: Name of the model family.
-            model_name: Name of the model.
-
-        Returns:
-        -------
-            The model definition.
-
-        Raises:
-        ------
-            ValueError: If the model family or model is not found.
-
-        """
-        # Find the family
-        family = next((f for f in self.model_families if f.name == family_name), None)
-        if family is None:
-            raise ValueError(f"Model family '{family_name}' not found")
-
-        # Find the model
-        model = next((m for m in family.models if m.name == model_name), None)
-        if model is None:
-            raise ValueError(
-                f"Model '{model_name}' not found in family '{family_name}'"
+        return [
+            ModelDefinition(
+                name=m.name,
+                size_b=m.size_b,
+                bits_per_param=family.bits_per_param,
+                quantization_bits=family.quantization_bits,
             )
-
-        return model
+            for m in family.models
+        ]
 
     def get_run_config(self: Self, name: str) -> RunConfig:
         """

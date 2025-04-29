@@ -21,6 +21,12 @@ class PreprocessedDataSchema(pa.DataFrameModel):
     prompt_tps: float = pa.Field(ge=0)
     output_tps: float = pa.Field(ge=0)
     output_token_latency: float = pa.Field(ge=0)
+    prompt_tps_per_batch: float = pa.Field(ge=0)
+    output_tps_per_batch: float = pa.Field(ge=0)
+    prompt_duration_pstdev: float = pa.Field(ge=0)
+    output_duration_pstdev: float = pa.Field(ge=0)
+    prompt_duration_pvariance: float = pa.Field(ge=0)
+    output_duration_pvariance: float = pa.Field(ge=0)
 
 
 class FeaturesDataSchema(pa.DataFrameModel):

@@ -1,10 +1,12 @@
 output_dir: "results"
 # https://docs.vllm.ai/en/latest/serving/engine_args.html
 default_vllm_engine_args:
+  use_v1: 0
   gpu_memory_utilization: 0.8 # default 0.9
   trust_remote_code: 1
   disable_log_requests: 1
   enable_prefix_caching: False
+  kv_cache_dtype: fp8 # Only Hopper is supported on V1, default auto
   # enforce_eager: 0
   # enable_chunked_prefill: 1
   # tensor_parallel_size: 0
@@ -13,28 +15,23 @@ default_vllm_engine_args:
 default_profile: "qwen_sampled_12gb"
 model_families:
   - name: "Qwen"
+    bits_per_param: 16
+    quantization_bits: 4
     models:
       - name: "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4"
         size_b: 0.494
-        bits_per_param: 4
       - name: "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4"
         size_b: 1.54
-        bits_per_param: 4
       - name: "Qwen/Qwen2.5-3B-Instruct-GPTQ-Int4"
         size_b: 3.09
-        bits_per_param: 4
       - name: "Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4"
         size_b: 7.62
-        bits_per_param: 4
       - name: "Qwen/Qwen2.5-14B-Instruct-GPTQ-Int4"
         size_b: 14.8
-        bits_per_param: 4
       - name: "Qwen/Qwen2.5-32B-Instruct-GPTQ-Int4"
         size_b: 32.8
-        bits_per_param: 4
       - name: "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4"
         size_b: 72.7
-        bits_per_param: 4
 run_configs:
   - name: "default"
     context_lengths: [512, 1024, 2048, 4096, 8192, 16384]

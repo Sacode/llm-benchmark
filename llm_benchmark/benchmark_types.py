@@ -81,6 +81,11 @@ class ModelDefinition(BaseModel):
     )
 
     bits_per_param: int = Field(
-        default=4,
+        default=16,
         description="Number of bits per parameter",
+    )
+
+    quantization_bits: int | None = Field(
+        default=None,
+        description="Number of bits used for quantization",
     )

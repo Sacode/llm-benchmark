@@ -9,6 +9,7 @@ LLM benchmark results including:
 """
 
 import logging
+import statistics
 
 from pandera.typing import DataFrame
 
@@ -56,28 +57,43 @@ def preprocess_data(
     for result in raw_data.benchmark_results:
         settings = result.benchmark_settings
         model_name = settings.model.name
-        benchmark_data = result.benchmark
+        benchmark_data = result.benchmark_metrics
 
         if not benchmark_data:
             logger.warning("No benchmark data found for model: %s", model_name)
             continue
 
-        prompt_duration_s = (
-            benchmark_data.first_token_time - benchmark_data.start_time
+        prompt_duration_s_list = [
+            (bm.first_token_time - bm.start_time) / 1e9 for bm in benchmark_data
+        ]
+        output_duration_s_list = [
+            (bm.end_time - bm.first_token_time) / 1e9 for bm in benchmark_data
+        ]
+
+        prompt_duration_s = statistics.mean(prompt_duration_s_list)
+        prompt_duration_pstdev = statistics.pstdev(prompt_duration_s_list)
+        prompt_duration_pvariance = statistics.pvariance(prompt_duration_s_list)
+        output_duration_s = statistics.mean(output_duration_s_list)
+        output_duration_pstdev = statistics.pstdev(output_duration_s_list)
+        output_duration_pvariance = statistics.pvariance(output_duration_s_list)
+        total_duration_s = (
+            statistics.mean([bm.end_time - bm.start_time for bm in benchmark_data])
         ) / 1e9
-        output_duration_s = (
-            benchmark_data.end_time - benchmark_data.first_token_time
-        ) / 1e9
-        total_duration_s = (benchmark_data.end_time - benchmark_data.start_time) / 1e9
 
         output_length = settings.context_length - settings.prompt_len
-        output_tokens = output_length * settings.batch_size
         prompt_tokens = settings.prompt_len * settings.batch_size
+        output_tokens = output_length * settings.batch_size
+        prompt_tps = prompt_tokens / prompt_duration_s
         output_tps = output_tokens / output_duration_s
         output_token_latency = output_duration_s / output_tokens
-        prompt_tps = prompt_tokens / prompt_duration_s
+        prompt_tps_per_batch = prompt_tps / settings.batch_size
+        output_tps_per_batch = output_tps / settings.batch_size
         model_size_b = settings.model.size_b
-        model_bits_per_param = settings.model.bits_per_param
+        model_bits_per_param = (
+            settings.model.quantization_bits
+            if settings.model.quantization_bits
+            else settings.model.bits_per_param
+        )
 
         record = {
             "model_name": model_name,
@@ -95,6 +111,12 @@ def preprocess_data(
             "prompt_tps": prompt_tps,
             "output_tps": output_tps,
             "output_token_latency": output_token_latency,
+            "prompt_tps_per_batch": prompt_tps_per_batch,
+            "output_tps_per_batch": output_tps_per_batch,
+            "prompt_duration_pstdev": prompt_duration_pstdev,
+            "output_duration_pstdev": output_duration_pstdev,
+            "prompt_duration_pvariance": prompt_duration_pvariance,
+            "output_duration_pvariance": output_duration_pvariance,
         }
 
         processed_records.append(record)

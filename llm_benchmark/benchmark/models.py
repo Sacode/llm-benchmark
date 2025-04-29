@@ -22,6 +22,7 @@ class BenchmarkSettings(BaseModel):
     context_length: int
     batch_size: int
     prompt_len: int
+    run_count: int = 1
 
 
 class OutputMetrics(BaseModel):
@@ -50,9 +51,7 @@ class BenchmarkResult(BaseModel):
     engine_args: object
     start_time: int
     end_time: int
-    warmup: BatchMetrics | None = None
-    benchmark: BatchMetrics | None = None
-    cooldown: BatchMetrics | None = None
+    benchmark_metrics: list[BatchMetrics] | None = None
     success: bool = True
     exception: BaseException | None = None
 

@@ -8,7 +8,11 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from llm_benchmark.benchmark.memory_calculator import calc_memory
+from llm_benchmark.benchmark.memory_calculator import (
+    calc_memory,
+    calc_model_memory,
+    calc_working_memory,
+)
 from llm_benchmark.benchmark.models import BenchmarkSettings
 from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
 
@@ -27,6 +31,8 @@ class TestWithComplexity(BaseModel):
     context: int = Field(description="Context length")
     batch: int = Field(description="Batch size")
     complexity: int = Field(description="Complexity of the test")
+    complexity_model: int = Field(description="Complexity of the model")
+    complexity_working: int = Field(description="Complexity of the working memory")
 
 
 def generate_sampled_benchmark_plan(
@@ -83,10 +89,10 @@ def generate_sampled_benchmark_plan(
     test_plan.update([t for t in tests if t.batch == mid_batch])
 
     # 2. Boundary points (only add those not already in the list)
-    test_plan.add(tests[0])  # Минимальная сложность
-    test_plan.add(tests[-1])  # Максимальная сложность
+    test_plan.add(tests[0])  # Minimum complexity
+    test_plan.add(tests[-1])  # Maximum complexity
 
-    # Минимальный батч, максимальная сложность
+    # Min batch, max complexity
     test_plan.add([t for t in tests if t.batch == min_batch][-1])
     # Max batch, min complexity
     test_plan.add(next(t for t in tests if t.batch == max_batch))
@@ -112,6 +118,7 @@ def generate_sampled_benchmark_plan(
 
 def generate_benchmark_plan(
     models: list[ModelDefinition],
+    kvcache_bits_per_param: int,
     context_sizes: list[int],
     batch_sizes: list[int],
     prompt_len: int,
@@ -134,16 +141,23 @@ def generate_benchmark_plan(
 
     """
     tests = [
-        TestWithComplexity(model=m, context=c, batch=b, complexity=calc_memory(m, c, b))
+        TestWithComplexity(
+            model=m,
+            context=c,
+            batch=b,
+            complexity=calc_memory(m, kvcache_bits_per_param, c, b),
+            complexity_model=calc_model_memory(m),
+            complexity_working=calc_working_memory(m, kvcache_bits_per_param, c, b),
+        )
         for m in models
         for c in context_sizes
         for b in batch_sizes
     ]
 
-    if complexity_limit:
-        tests = [t for t in tests if t.complexity <= complexity_limit]
-
     tests = sorted(tests, key=lambda x: x.complexity)
+    if complexity_limit is None:
+        complexity_limit = tests[-1].complexity
+    tests = [t for t in tests if t.complexity <= complexity_limit]
 
     logger.info(
         f"Filtered tests with complexity limit {complexity_limit}: "
@@ -177,6 +191,8 @@ def generate_benchmark_plan(
             context_length=test.context,
             batch_size=test.batch,
             prompt_len=prompt_len,
+            run_count=(complexity_limit - test.complexity_model)
+            // test.complexity_working,
         )
         for test in test_plan
     ]

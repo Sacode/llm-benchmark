@@ -8,7 +8,12 @@ from typing import Any
 
 from vllm.v1.engine.async_llm import RequestOutput  # type: ignore[attr-defined]
 
-from llm_benchmark.benchmark.models import OutputMetrics
+from llm_benchmark.benchmark.models import (
+    BatchMetrics,
+    BenchmarkResult,
+    BenchmarkSettings,
+    OutputMetrics,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -65,7 +70,7 @@ class OutputCollector:
             raise TypeError(f"Expected OutputMetrics, got {type(result)}")
         return result
 
-    async def wait_done(self) -> list[OutputMetrics]:
+    async def wait_done(self) -> BatchMetrics:
         """
         Wait for and return all collected outputs.
 
@@ -74,8 +79,14 @@ class OutputCollector:
 
         """
         logger.info(f"{self._name}: Waiting for all tokens...")
-        metrics = await self._done
-        return metrics
+        output_metrics = await self._done
+        batch_metrics = BatchMetrics(
+            start_time=self.start_time,
+            first_token_time=self.first_token_time,
+            end_time=self.end_time,
+            outputs=output_metrics,
+        )
+        return batch_metrics
 
     async def _collect_response(
         self, response: AsyncGenerator[RequestOutput, None]

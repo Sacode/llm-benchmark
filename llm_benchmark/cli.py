@@ -66,7 +66,7 @@ def run(config: str, profile: str | None) -> None:
     profile_cfg = cfg.get_profile(profile)
 
     # Get models for the profile's family
-    models = cfg.get_profile_models(profile)
+    models = cfg.get_profile_modeldefinitions(profile)
 
     # Get run config
     run_cfg = cfg.get_run_config(profile_cfg.run_config)

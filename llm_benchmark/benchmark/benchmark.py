@@ -7,6 +7,7 @@ This module contains the core benchmark execution logic including:
 - Performance metric collection
 """
 
+import gc
 import logging
 import time
 from types import TracebackType
@@ -16,6 +17,7 @@ from vllm import AsyncEngineArgs, SamplingParams, TokensPrompt
 from vllm.distributed.parallel_state import cleanup_dist_env_and_memory
 from vllm.engine.async_llm_engine import AsyncLLMEngine
 from vllm.v1.engine.async_llm import AsyncLLM
+from vllm.engine.protocol import EngineClient
 
 from llm_benchmark.benchmark.models import (
     BatchMetrics,
@@ -91,13 +93,14 @@ class Benchmark:
             The benchmark instance
 
         """
-        self.llm = AsyncLLM.from_engine_args(self.engine_args)
-        self.async_llm_engine: AsyncLLMEngine | None = (
-            self.llm if isinstance(self.llm, AsyncLLMEngine) else None
-        )
-        self.async_llm: AsyncLLM | None = (
-            self.llm if isinstance(self.llm, AsyncLLM) else None
-        )
+        self.llm: EngineClient = AsyncLLMEngine.from_engine_args(self.engine_args)
+        self.llm_v0: AsyncLLMEngine | None = None
+        self.llm_v1: AsyncLLM | None = None
+        if isinstance(self.llm, AsyncLLM):
+            self.llm_v1 = self.llm
+        else:
+            self.llm_v0 = self.llm
+
         self.sampling_params = SamplingParams(
             max_tokens=self.settings.context_length - self.settings.prompt_len,
             temperature=2,
@@ -124,16 +127,17 @@ class Benchmark:
             exc_tb: Traceback if any
 
         """
-        cleanup_dist_env_and_memory()
-        if self.async_llm:
-            self.async_llm.shutdown()  # type: ignore[no-untyped-call]
-            del self.async_llm.engine_core
-            del self.async_llm
-        if self.async_llm_engine:
-            del self.async_llm_engine.engine.model_executor
-            del self.async_llm_engine
+        if self.llm_v0:
+            self.llm_v0.shutdown_background_loop()
+            del self.llm_v0.engine.model_executor
+            del self.llm_v0.engine
+            del self.llm_v0
+        if self.llm_v1:
+            self.llm_v1.shutdown()  # type: ignore[no-untyped-call]
+            del self.llm_v1.engine_core
+            del self.llm_v1
         del self.llm
-        import gc
+        cleanup_dist_env_and_memory()
 
         gc.collect()
 
@@ -153,12 +157,10 @@ class Benchmark:
         prompts = build_random_prompts(
             self.settings.prompt_len, batch_size, self.vocab_size
         )
-        logger.info(f"{name}: Running with batch size {batch_size}...")
         async_outputs = [
             self.llm.generate(prompt, self.sampling_params, request_id=f"{name}-{i}")
             for (i, prompt) in enumerate(prompts)
         ]
-        logger.info(f"{name}: Generating...")
         collector = OutputCollector(
             async_outputs, collect_outputs=self.collect_outputs, name=name
         )
@@ -174,22 +176,25 @@ class Benchmark:
         """
         start_time = time.monotonic_ns()
         logger.info("Benchmark...")
-        benchmark_collector = self.run_batch("benchmark")
-        benchmark_result = await benchmark_collector.wait_done()
+
+        warmup_collector = self.run_batch("warmup")
+        await warmup_collector.wait_done()
+
+        benchmark_metrics_list: list[BatchMetrics] = []
+        for i in range(self.settings.run_count):
+            logger.info(f"Run {i+1}/{self.settings.run_count}...")
+            benchmark_collector = self.run_batch("benchmark")
+            benchmark_metrics = await benchmark_collector.wait_done()
+            benchmark_metrics_list.append(benchmark_metrics)
+
         logger.info("Benchmark done.")
         end_time = time.monotonic_ns()
 
-        benchmark_metrics = BatchMetrics(
-            start_time=benchmark_collector.start_time,
-            first_token_time=benchmark_collector.first_token_time,
-            end_time=benchmark_collector.end_time,
-            outputs=benchmark_result,
-        )
         result = BenchmarkResult(
             benchmark_settings=self.settings,
             engine_args=todict(self.engine_args),
             start_time=start_time,
             end_time=end_time,
-            benchmark=benchmark_metrics,
+            benchmark_metrics=benchmark_metrics_list,
         )
         return result
