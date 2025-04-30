@@ -19,6 +19,14 @@ dependencies = [
     "pip>=25.0.1",
     "pandera>=0.23.1",
     "optype[numpy]>=0.9.3",
+    "flashinfer-python>=0.2.4 ; sys_platform == 'linux'",
+    "accelerate>=1.6.0",
+    "hf-transfer>=0.1.9",
+    "modelscope!=1.15.0",
+    "bitsandbytes>=0.45.3",
+    "timm==0.9.10",
+    "boto3>=1.38.5",
+    "runai-model-streamer>=0.13.0 ; sys_platform == 'linux'",
 ]
 
 [[project.authors]]
@@ -83,3 +91,8 @@ plugins = ["pydantic.mypy", "pandera.mypy", "numpy.typing.mypy_plugin"]
 
 [tool.uv.sources]
 microsoft-python-type-stubs = { git = "https://github.com/microsoft/python-type-stubs.git" }
+flashinfer-python = { index = "flashinfer" }
+
+[[tool.uv.index]]
+name = "flashinfer"
+url = "https://flashinfer.ai/whl/cu124/torch2.6/"

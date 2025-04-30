@@ -1,5 +1,6 @@
+"""Base classes and interfaces for performance models."""
+
 from abc import ABC, abstractmethod
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,7 @@ class BasePerformanceModel(ABC):
     """Abstract base class for performance models."""
 
     def __init__(self, model_slug: str, model_name: str) -> None:
+        """Initialize the performance model."""
         self.model_slug = model_slug
         self.model_name = model_name
 
@@ -42,14 +44,11 @@ class BasePerformanceModel(ABC):
         """Predict target values using the trained model."""
         pass
 
-    @abstractmethod
-    def visualize(self, df: DataFrame[TrainDataSchema], output_file: Path) -> None:
-        """Visualize the model results using the provided dataframe."""
-        pass
-
     def calc_batch_scaling(self, model_size_b: int, seq_length: int) -> float:
+        """Calculate batch scaling factor."""
         return -1
 
     @abstractmethod
     def get_formula(self) -> str:
+        """Return the formula representation of the model."""
         pass

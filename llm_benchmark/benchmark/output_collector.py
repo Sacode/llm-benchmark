@@ -10,8 +10,6 @@ from vllm.v1.engine.async_llm import RequestOutput  # type: ignore[attr-defined]
 
 from llm_benchmark.benchmark.models import (
     BatchMetrics,
-    BenchmarkResult,
-    BenchmarkSettings,
     OutputMetrics,
 )
 

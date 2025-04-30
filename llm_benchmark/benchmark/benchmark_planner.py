@@ -5,6 +5,7 @@ Contains logic for generating benchmark test plans based on model configurations
 """
 
 import logging
+from math import log
 
 from pydantic import BaseModel, Field
 
@@ -14,7 +15,11 @@ from llm_benchmark.benchmark.memory_calculator import (
     calc_working_memory,
 )
 from llm_benchmark.benchmark.models import BenchmarkSettings
-from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
+from llm_benchmark.benchmark_types import (
+    PlannerMode,
+    ModelDefinition,
+    RunCountFactorMode,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -123,18 +128,21 @@ def generate_benchmark_plan(
     batch_sizes: list[int],
     prompt_len: int,
     complexity_limit: int | None = None,
-    benchmark_type: BenchmarkType = BenchmarkType.FULL,
+    planner_mode: PlannerMode = PlannerMode.FULL,
+    run_count: int = 2,
+    run_count_factor_mode: RunCountFactorMode = RunCountFactorMode.EQUAL_COMPLEXITY_LOG,
 ) -> list[BenchmarkSettings]:
     """
     Generate benchmark test plan based on input parameters.
 
     Args:
         models: List of model definitions to test
+        kvcache_bits_per_param: Bits per parameter for the kv-cache
         context_sizes: List of context lengths to test
         batch_sizes: List of batch sizes to test
         prompt_len: Length of prompt to use in tests
         complexity_limit: Optional maximum complexity limit for tests
-        benchmark_type: Type of benchmark to run (FULL, MINIMAL, SAMPLED)
+        planner_mode: Type of benchmark to run (FULL, MINIMAL, SAMPLED)
 
     Returns:
         List of BenchmarkSettings for the test plan
@@ -166,17 +174,16 @@ def generate_benchmark_plan(
 
     test_plan: list[TestWithComplexity]
 
-    if benchmark_type == BenchmarkType.SAMPLED:
+    if planner_mode == PlannerMode.SAMPLED:
         test_plan = generate_sampled_benchmark_plan(tests)
-    elif benchmark_type == BenchmarkType.FULL:
+    elif planner_mode == PlannerMode.FULL:
         test_plan = tests
-    elif benchmark_type == BenchmarkType.MINIMAL:
+    elif planner_mode == PlannerMode.MINIMAL:
         test_plan = tests[:5]
-
     else:
         raise ValueError(
             "Unknown benchmark type: "
-            f"{benchmark_type}. Supported types are: "
+            f"{planner_mode}. Supported types are: "
             "FULL, MINIMAL, SAMPLED."
         )
 
@@ -191,8 +198,18 @@ def generate_benchmark_plan(
             context_length=test.context,
             batch_size=test.batch,
             prompt_len=prompt_len,
-            run_count=(complexity_limit - test.complexity_model)
-            // test.complexity_working,
+            run_count=int(
+                run_count
+                * (
+                    1
+                    + log(
+                        (complexity_limit - test.complexity_model)
+                        // test.complexity_working
+                    )
+                )
+                if run_count_factor_mode == RunCountFactorMode.EQUAL_COMPLEXITY_LOG
+                else run_count
+            ),
         )
         for test in test_plan
     ]

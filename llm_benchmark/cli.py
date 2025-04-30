@@ -3,13 +3,17 @@
 import asyncio
 import datetime
 import json
+import logging
 import os
 
 import click
 
 from llm_benchmark.analyzer.analyze_benchmark import main as analyze_benchmark
 from llm_benchmark.benchmark.benchmark_suite import run_all
+from llm_benchmark.benchmark.models import BenchmarkSuiteResult
 from llm_benchmark.config import BenchmarkConfig
+
+logger: logging.Logger = logging.getLogger(__name__)
 
 
 @click.group()
@@ -60,13 +64,20 @@ def list_models(config: str) -> None:
     help="Path to config file",
 )
 @click.option("--profile", type=str, help="Profile name to run")
-def run(config: str, profile: str | None) -> None:
+@click.option(
+    "--dryrun",
+    type=bool,
+    default=False,
+    is_flag=True,
+    help="Don't actually run the benchmark",
+)
+def run(config: str, profile: str | None, dryrun: bool = False) -> None:
     """Run benchmark for a profile."""
     cfg = BenchmarkConfig.load_from_yaml(config)
-    profile_cfg = cfg.get_profile(profile)
+    profile_cfg, profile_name = cfg.get_profile(profile)
 
     # Get models for the profile's family
-    models = cfg.get_profile_modeldefinitions(profile)
+    models = cfg.get_profile_model_definitions(profile)
 
     # Get run config
     run_cfg = cfg.get_run_config(profile_cfg.run_config)
@@ -79,21 +90,31 @@ def run(config: str, profile: str | None) -> None:
     os.makedirs(output_results_path, exist_ok=True)
 
     # Run the benchmark
-    click.echo(f"Running benchmark for profile: {profile_cfg.model_family}")
+    click.echo(f"Running benchmark for profile: {profile_name}")
     os.environ["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
-    asyncio.run(
-        run_all(
-            models=models,
-            context_lengths=run_cfg.context_lengths,
-            batch_sizes=run_cfg.batch_sizes,
-            prompt_len=run_cfg.prompt_len,
-            engine_args=engine_args,
-            output_path=output_results_path,
-            benchmark_type=profile_cfg.benchmark_mode,
-            collect_outputs=False,
-            complexity_limit=profile_cfg.complexity_limit,
-        )
-    )
+
+    async def run_benchmark() -> BenchmarkSuiteResult:
+        try:
+            return await run_all(
+                models=models,
+                context_lengths=run_cfg.context_lengths,
+                batch_sizes=run_cfg.batch_sizes,
+                prompt_len=run_cfg.prompt_len,
+                engine_args=engine_args,
+                output_path=output_results_path,
+                planner_mode=profile_cfg.planner_mode,
+                run_count=profile_cfg.run_count,
+                run_count_factor_mode=profile_cfg.run_count_factor_mode,
+                collect_outputs=False,
+                complexity_limit=profile_cfg.complexity_limit,
+                dryrun=dryrun,
+            )
+        except Exception as e:
+            logger.error(f"Benchmark failed: {e}", exc_info=True)
+            raise
+
+    if not asyncio.run(run_benchmark()):
+        return
 
     try:
         analyze_benchmark(cfg.output_dir)

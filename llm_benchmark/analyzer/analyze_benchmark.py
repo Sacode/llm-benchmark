@@ -197,7 +197,3 @@ def main(results_dir: Path) -> None:
 
     logger.info(f"Analysis results saved to: {results_dir}")
     logger.info("Benchmark analysis completed successfully")
-
-
-if __name__ == "__main__":
-    main()

@@ -1,20 +1,19 @@
 output_dir: "results"
-# https://docs.vllm.ai/en/latest/serving/engine_args.html
-default_vllm_engine_args:
-  use_v1: 0
+default_profile: "qwen3_minimal"
+default_vllm_engine_args: # https://docs.vllm.ai/en/latest/serving/engine_args.html
+  use_v1: 1
   gpu_memory_utilization: 0.8 # default 0.9
   trust_remote_code: 1
   disable_log_requests: 1
   enable_prefix_caching: False
-  kv_cache_dtype: fp8 # Only Hopper is supported on V1, default auto
+  # kv_cache_dtype: fp8 # Only Hopper is supported on V1, default auto
   # enforce_eager: 0
   # enable_chunked_prefill: 1
   # tensor_parallel_size: 0
   # pipeline_parallel_size: 0
   # data_parallel_size: 0
-default_profile: "qwen_sampled_12gb"
 model_families:
-  - name: "Qwen"
+  - name: "Qwen2.5"
     bits_per_param: 16
     quantization_bits: 4
     models:
@@ -32,6 +31,22 @@ model_families:
         size_b: 32.8
       - name: "Qwen/Qwen2.5-72B-Instruct-GPTQ-Int4"
         size_b: 72.7
+  - name: "Qwen3_unsloth"
+    bits_per_param: 16
+    quantization_bits: 4
+    models:
+      - name: "unsloth/Qwen3-0.6B-unsloth-bnb-4bit"
+        size_b: 0.596
+      - name: "unsloth/Qwen3-1.7B-unsloth-bnb-4bit"
+        size_b: 1.72
+      - name: "unsloth/Qwen3-4B-unsloth-bnb-4bit"
+        size_b: 4.02
+      - name: "unsloth/Qwen3-8B-unsloth-bnb-4bit"
+        size_b: 8.19
+      - name: "unsloth/Qwen3-14B-unsloth-bnb-4bit"
+        size_b: 14.8
+      - name: "unsloth/Qwen3-32B-unsloth-bnb-4bit"
+        size_b: 32.8
 run_configs:
   - name: "default"
     context_lengths: [512, 1024, 2048, 4096, 8192, 16384]
@@ -42,27 +57,41 @@ run_configs:
     batch_sizes: [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
     prompt_len: 100
 profiles:
-  qwen_sampled_12gb:
-    model_family: "Qwen"
+  qwen_minimal:
+    model_family: "Qwen2.5"
     run_config: "default"
-    benchmark_mode: "sampled"
+    planner_mode: "minimal" # "minimal" or "sampled" or "full", default "full"
+    run_count: 1 # default 2
+    run_count_factor_mode: exact # "exact" or "equal_complexity_log", default "equal_complexity_log"
     vllm_engine_args: {}
+  qwen3_minimal:
+    model_family: "Qwen3_unsloth"
+    run_config: "default"
+    planner_mode: "minimal" # "minimal" or "sampled" or "full", default "full"
+    run_count: 1 # default 2
+    run_count_factor_mode: exact # "exact" or "equal_complexity_log", default "equal_complexity_log"
+  qwen_sampled_12gb:
+    model_family: "Qwen2.5"
+    run_config: "default"
+    planner_mode: "sampled"
+    complexity_limit: 12000000000
+  qwen3_sampled_12gb:
+    model_family: "Qwen3_unsloth"
+    run_config: "default"
+    planner_mode: "sampled"
     complexity_limit: 12000000000
   qwen_full_12gb:
-    model_family: "Qwen"
+    model_family: "Qwen2.5"
     run_config: "dense"
-    benchmark_mode: "full"
-    vllm_engine_args: {}
+    planner_mode: "full"
     complexity_limit: 12000000000
   qwen_sampled_24gb:
-    model_family: "Qwen"
+    model_family: "Qwen2.5"
     run_config: "default"
-    benchmark_mode: "sampled"
-    vllm_engine_args: {}
+    planner_mode: "sampled"
     complexity_limit: 24000000000
   qwen_full_24gb:
-    model_family: "Qwen"
+    model_family: "Qwen2.5"
     run_config: "dense"
-    benchmark_mode: "full"
-    vllm_engine_args: {}
+    planner_mode: "full"
     complexity_limit: 24000000000

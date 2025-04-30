@@ -48,7 +48,8 @@ class BenchmarkResult(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     benchmark_settings: BenchmarkSettings
-    engine_args: object
+    engine_args: dict[str, Any]
+    vllm_config: dict[str, Any] | None = None
     start_time: int
     end_time: int
     benchmark_metrics: list[BatchMetrics] | None = None

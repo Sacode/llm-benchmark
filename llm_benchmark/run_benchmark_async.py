@@ -6,7 +6,7 @@ import logging
 import os
 import sys
 
-from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
+from llm_benchmark.benchmark_types import PlannerMode, ModelDefinition
 
 # Configure logging
 logging.basicConfig(
@@ -93,7 +93,7 @@ if __name__ == "__main__":
                 prompt_len,
                 engine_args={"gpu_memory_utilization": gpu_memory_utilization},
                 output_path=output_results_path,
-                benchmark_type=BenchmarkType.SAMPLED,
+                planner_mode=PlannerMode.SAMPLED,
                 complexity_limit=int(12 * 1e9),
                 collect_outputs=False,
             )

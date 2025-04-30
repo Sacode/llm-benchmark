@@ -1,3 +1,5 @@
+"""Visualization utilities for performance model fitting."""
+
 import logging
 from itertools import cycle
 from pathlib import Path
@@ -24,8 +26,7 @@ def visualize_fit(
     output_file: Path,
 ) -> None:
     """
-    Visualize the fit of a performance model by plotting predicted vs actual values
-    and residuals for a given dataset.
+    Visualize the fit of a performance model.
 
     Parameters
     ----------
@@ -33,8 +34,6 @@ def visualize_fit(
         The input data containing features and target values.
     model : BasePerformanceModel
         The performance model used for predictions.
-    formula : str
-        The formula representing the model.
     output_file : Path
         The file path where the visualization will be saved.
 
@@ -196,12 +195,15 @@ def visualize_fit(
 
 
 def visualize_scaling_results(
-    scaling_df: DataFrame[ScalingDataSchema], output_dir: Path
+    scaling_df: DataFrame[ScalingDataSchema],
+    output_dir: Path,
 ) -> None:
     """
-    Generate bar plots for scaling results:
-    - Maximum batch size per model for each sequence length
-    - TPS at maximum batch size per model for each sequence length
+    Generate bar plots for scaling results.
+
+    Creates two types of plots:
+    1. Maximum batch size per model for each sequence length
+    2. TPS at maximum batch size per model for each sequence length
 
     Args:
         scaling_df: DataFrame with scaling results

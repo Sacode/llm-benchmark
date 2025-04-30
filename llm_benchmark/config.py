@@ -14,7 +14,11 @@ from typing import Self
 import yaml
 from pydantic import BaseModel, Field, model_validator
 
-from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
+from llm_benchmark.benchmark_types import (
+    PlannerMode,
+    ModelDefinition,
+    RunCountFactorMode,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -89,12 +93,23 @@ class ProfileConfig(BaseModel):
         description="Name of the run configuration to use",
     )
 
-    benchmark_mode: BenchmarkType = Field(
-        default=BenchmarkType.FULL,
+    planner_mode: PlannerMode = Field(
+        default=PlannerMode.FULL,
         description="Type of benchmark to run (full, minimal, or sampled)",
     )
 
+    run_count: int = Field(
+        default=2,
+        description="Number of runs to perform for each model (optional)",
+    )
+
+    run_count_factor_mode: RunCountFactorMode = Field(
+        default=RunCountFactorMode.EQUAL_COMPLEXITY_LOG,
+        description="Mode for determining run count factor (exact or equal_complexity_log)",
+    )
+
     vllm_engine_args: dict[str, object] = Field(
+        default={},
         description="Engine arguments for the model",
     )
 
@@ -162,7 +177,9 @@ class BenchmarkConfig(BaseModel):
 
         return self
 
-    def get_profile(self: Self, profile_name: str | None = None) -> ProfileConfig:
+    def get_profile(
+        self: Self, profile_name: str | None = None
+    ) -> tuple[ProfileConfig, str]:
         """
         Get a profile configuration.
 
@@ -177,7 +194,7 @@ class BenchmarkConfig(BaseModel):
 
         """
         profile_name = profile_name or self.default_profile
-        return self.profiles[profile_name]
+        return (self.profiles[profile_name], profile_name)
 
     def list_profiles(self: Self) -> dict[str, str]:
         """
@@ -191,7 +208,7 @@ class BenchmarkConfig(BaseModel):
         return {
             name: (
                 f"Model family: {profile.model_family}, "
-                f"type: {profile.benchmark_mode.value}"
+                f"type: {profile.planner_mode.value}"
             )
             for name, profile in self.profiles.items()
         }
@@ -268,7 +285,7 @@ class BenchmarkConfig(BaseModel):
                 models[model_id] = description
         return models
 
-    def get_profile_modeldefinitions(
+    def get_profile_model_definitions(
         self: Self, profile_name: str | None = None
     ) -> list[ModelDefinition]:
         """
@@ -284,7 +301,7 @@ class BenchmarkConfig(BaseModel):
             List of all model definitions in the profile's family.
 
         """
-        profile = self.get_profile(profile_name)
+        profile, _ = self.get_profile(profile_name)
 
         # Find the family
         family = next(

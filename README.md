@@ -107,7 +107,7 @@ profiles:
   qwen_sampled:
     model_family: "Qwen"
     run_config: "default"
-    benchmark_mode: "sampled"
+    planner_mode: "sampled"
     vllm_engine_args: {}
     complexity_limit: 9600000000
 ```

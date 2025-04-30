@@ -14,7 +14,11 @@ from llm_benchmark.benchmark.models import (
     BenchmarkResult,
     BenchmarkSuiteResult,
 )
-from llm_benchmark.benchmark_types import BenchmarkType, ModelDefinition
+from llm_benchmark.benchmark_types import (
+    PlannerMode,
+    ModelDefinition,
+    RunCountFactorMode,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -26,9 +30,12 @@ async def run_all(
     prompt_len: int,
     engine_args: dict[str, Any],
     output_path: str,
-    benchmark_type: BenchmarkType = BenchmarkType.FULL,
+    planner_mode: PlannerMode = PlannerMode.FULL,
+    run_count: int = 2,
+    run_count_factor_mode: RunCountFactorMode = RunCountFactorMode.EQUAL_COMPLEXITY_LOG,
     complexity_limit: int | None = None,
     collect_outputs: bool = False,
+    dryrun: bool = False,
 ) -> BenchmarkSuiteResult:
     """
     Run all benchmarks in the suite according to the specified configuration.
@@ -40,9 +47,10 @@ async def run_all(
         prompt_len: Length of prompt to use
         engine_args: Engine configuration arguments
         output_path: Path to save results
-        benchmark_type: Type of benchmark to run
+        planner_mode: Type of benchmark to run
         complexity_limit: Optional complexity limit for benchmark planning
         collect_outputs: Whether to collect model outputs
+        dryrun: If True, perform a dry run without executing benchmarks
 
     Returns:
         BenchmarkSuiteResult containing all benchmark results
@@ -77,28 +85,41 @@ async def run_all(
         if kv_cache_dtype.startswith("fp8"):
             kv_cache_bits_per_param = 8
 
-    plan = generate_benchmark_plan(
-        models,
-        kv_cache_bits_per_param,
-        context_lengths,
-        batch_sizes,
-        prompt_len,
-        complexity_limit,
-        benchmark_type,
-    )
+    try:
+        plan = generate_benchmark_plan(
+            models,
+            kv_cache_bits_per_param,
+            context_lengths,
+            batch_sizes,
+            prompt_len,
+            complexity_limit,
+            planner_mode,
+            run_count,
+            run_count_factor_mode,
+        )
+    except Exception as e:
+        logger.error(f"Error generating benchmark plan:\n{e}")
+        raise
 
-    for benchmark_settings in plan:
+    for i, benchmark_settings in enumerate(plan):
         logger.info(
-            "Running benchmark for model %s, context length %s, batch size %s...",
+            "Running benchmark %s/%s for model %s, context length %s, batch size %s...",
+            i + 1,
+            len(plan),
             benchmark_settings.model,
             benchmark_settings.context_length,
             benchmark_settings.batch_size,
         )
 
         try:
+            parts = benchmark_settings.model.name.split(":", 1)
+            model_name = parts[0]
+            revision = parts[1] if len(parts) > 1 else None
+
             merged_engine_args = dict(engine_args)
             merged_engine_args.update(
-                model=benchmark_settings.model.name,
+                model=model_name,
+                revision=revision,
                 max_num_seqs=benchmark_settings.batch_size,
                 max_model_len=benchmark_settings.context_length,
                 gpu_memory_utilization=gpu_memory_utilization,
@@ -109,7 +130,10 @@ async def run_all(
             raise
 
         async with Benchmark(
-            benchmark_settings, benchmark_engine_args, collect_outputs=collect_outputs
+            benchmark_settings,
+            benchmark_engine_args,
+            collect_outputs=collect_outputs,
+            dryrun=dryrun,
         ) as benchmark:
             try:
                 result = await benchmark.run()

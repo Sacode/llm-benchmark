@@ -16,8 +16,8 @@ import torch
 from vllm import AsyncEngineArgs, SamplingParams, TokensPrompt
 from vllm.distributed.parallel_state import cleanup_dist_env_and_memory
 from vllm.engine.async_llm_engine import AsyncLLMEngine
-from vllm.v1.engine.async_llm import AsyncLLM
 from vllm.engine.protocol import EngineClient
+from vllm.v1.engine.async_llm import AsyncLLM
 
 from llm_benchmark.benchmark.models import (
     BatchMetrics,
@@ -69,6 +69,7 @@ class Benchmark:
         settings: BenchmarkSettings,
         engine_args: AsyncEngineArgs,
         collect_outputs: bool = False,
+        dryrun: bool = False,
     ) -> None:
         """
         Initialize benchmark with settings and engine configuration.
@@ -77,11 +78,13 @@ class Benchmark:
             settings: Benchmark configuration parameters
             engine_args: vLLM engine configuration
             collect_outputs: Whether to collect output tokens (memory intensive)
+            dryrun: If True, perform a dry run without executing benchmarks
 
         """
         self.settings = settings
         self.engine_args = engine_args
         self.collect_outputs = collect_outputs
+        self.dryrun = dryrun
 
     async def __aenter__(self) -> "Benchmark":
         """
@@ -177,6 +180,17 @@ class Benchmark:
         start_time = time.monotonic_ns()
         logger.info("Benchmark...")
 
+        if self.dryrun:
+            logger.info("Dryrun mode, skipping benchmark.")
+            return BenchmarkResult(
+                benchmark_settings=self.settings,
+                engine_args=todict(self.engine_args),
+                vllm_config=await self.llm.get_vllm_config(),
+                start_time=start_time,
+                end_time=start_time,
+                benchmark_metrics=[],
+            )
+
         warmup_collector = self.run_batch("warmup")
         await warmup_collector.wait_done()
 
@@ -193,6 +207,7 @@ class Benchmark:
         result = BenchmarkResult(
             benchmark_settings=self.settings,
             engine_args=todict(self.engine_args),
+            vllm_config=await self.llm.get_vllm_config(),
             start_time=start_time,
             end_time=end_time,
             benchmark_metrics=benchmark_metrics_list,

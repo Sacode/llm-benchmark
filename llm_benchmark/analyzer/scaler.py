@@ -23,9 +23,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def power_law(
-    x: float | NDArray[np.float64], a: float, b: float
-) -> float | NDArray[np.float64]:
+def power_law(x: NDArray[np.float64], a: float, b: float) -> NDArray[np.float64]:
     """Power law function a * x^b with safety for x."""
     x_safe = np.maximum(x, 1e-9)
     return a * (x_safe**b)
@@ -40,8 +38,8 @@ def _create_scatter_fit_plot(
     ylabel: str,
     output_path: Path,
     fit_func: Callable[
-        [float | NDArray[np.float64], float, float],
-        float | NDArray[np.float64],
+        [NDArray[np.float64], float, float],
+        NDArray[np.float64],
     ],
     initial_guess: Sequence[float],
 ) -> tuple[float | None, float | None]:
@@ -103,6 +101,7 @@ def scaling_analysis(
     Args:
         summary: DataFrame containing benchmark summary statistics.
             Must conform to SummaryDataSchema from processor.py.
+        output_path: Path to save the generated plot
 
     Returns:
         dict: Dictionary containing analysis results with structure:

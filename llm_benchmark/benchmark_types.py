@@ -56,12 +56,19 @@ def todict(
         return obj
 
 
-class BenchmarkType(str, Enum):
-    """Type of benchmark to run."""
+class PlannerMode(str, Enum):
+    """Planner mode for the benchmark."""
 
     FULL = "full"
     MINIMAL = "minimal"
     SAMPLED = "sampled"
+
+
+class RunCountFactorMode(str, Enum):
+    """Run count factor mode for the benchmark."""
+
+    EXACT = "exact"
+    EQUAL_COMPLEXITY_LOG = "equal_complexity_log"
 
 
 class ModelDefinition(BaseModel):
