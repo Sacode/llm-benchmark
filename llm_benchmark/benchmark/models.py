@@ -54,7 +54,7 @@ class BenchmarkResult(BaseModel):
     end_time: int
     benchmark_metrics: list[BatchMetrics] | None = None
     success: bool = True
-    exception: SerializeAsAny[BaseException] | None = None
+    exception: dict[str, Any] | None = None
 
 
 class BenchmarkSuiteResult(BaseModel):

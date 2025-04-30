@@ -2,9 +2,12 @@
 
 import datetime
 from enum import Enum
+import logging
 from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, Field
+
+logger: logging.Logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -32,28 +35,32 @@ def todict(
         Dictionary representation of the object
 
     """
-    if isinstance(obj, dict):
-        data = {}
-        for k, v in obj.items():
-            data[k] = todict(v, classkey)
-        return data
-    elif hasattr(obj, "_ast"):
-        return todict(obj._ast())
-    elif hasattr(obj, "__iter__") and not isinstance(obj, str):
-        return [todict(v, classkey) for v in obj]
-    elif hasattr(obj, "__dict__"):
-        data = {
-            key: todict(value, classkey)
-            for key, value in obj.__dict__.items()
-            if not callable(value) and not key.startswith("_")
-        }
-        if classkey is not None and hasattr(obj, "__class__"):
-            data[classkey] = obj.__class__.__name__
-        return data
-    elif isinstance(obj, datetime.datetime):
-        return obj.strftime("%Y-%m-%d %H:%M:%S%z")
-    else:
-        return obj
+    try:
+        if isinstance(obj, dict):
+            data = {}
+            for k, v in obj.items():
+                data[k] = todict(v, classkey)
+            return data
+        elif hasattr(obj, "_ast"):
+            return todict(obj._ast())
+        elif hasattr(obj, "__iter__") and not isinstance(obj, str):
+            return [todict(v, classkey) for v in obj]
+        elif hasattr(obj, "__dict__"):
+            data = {
+                key: todict(value, classkey)
+                for key, value in obj.__dict__.items()
+                if not callable(value) and not key.startswith("_")
+            }
+            if classkey is not None and hasattr(obj, "__class__"):
+                data[classkey] = obj.__class__.__name__
+            return data
+        elif isinstance(obj, datetime.datetime):
+            return obj.strftime("%Y-%m-%d %H:%M:%S%z")
+        else:
+            return obj
+    except Exception as e:
+        logger.warning(f"Error converting object to dict:\n{e}")
+        return {"_error": f"Error converting object to dict:\n{e}"}
 
 
 class PlannerMode(str, Enum):

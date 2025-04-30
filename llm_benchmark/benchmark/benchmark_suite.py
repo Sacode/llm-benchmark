@@ -18,6 +18,7 @@ from llm_benchmark.benchmark_types import (
     PlannerMode,
     ModelDefinition,
     RunCountFactorMode,
+    todict,
 )
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -151,7 +152,7 @@ async def run_all(
                     benchmark_metrics=None,
                     cooldown=None,
                     success=False,
-                    exception=e,
+                    exception=todict(e),
                 )
         results.benchmark_results.append(result)
 
