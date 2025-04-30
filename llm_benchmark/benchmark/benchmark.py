@@ -185,7 +185,7 @@ class Benchmark:
             return BenchmarkResult(
                 benchmark_settings=self.settings,
                 engine_args=todict(self.engine_args),
-                vllm_config=await self.llm.get_vllm_config(),
+                vllm_config=todict(await self.llm.get_vllm_config()),
                 start_time=start_time,
                 end_time=start_time,
                 benchmark_metrics=[],
@@ -207,7 +207,7 @@ class Benchmark:
         result = BenchmarkResult(
             benchmark_settings=self.settings,
             engine_args=todict(self.engine_args),
-            vllm_config=await self.llm.get_vllm_config(),
+            vllm_config=todict(await self.llm.get_vllm_config()),
             start_time=start_time,
             end_time=end_time,
             benchmark_metrics=benchmark_metrics_list,
