@@ -10,7 +10,7 @@ including:
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializeAsAny
 
 from llm_benchmark.benchmark_types import ModelDefinition
 
@@ -54,7 +54,7 @@ class BenchmarkResult(BaseModel):
     end_time: int
     benchmark_metrics: list[BatchMetrics] | None = None
     success: bool = True
-    exception: BaseException | None = None
+    exception: SerializeAsAny[BaseException] | None = None
 
 
 class BenchmarkSuiteResult(BaseModel):

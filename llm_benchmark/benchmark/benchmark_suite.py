@@ -141,7 +141,7 @@ async def run_all(
                 logger.info("Benchmark interrupted.")
                 raise
             except BaseException as e:
-                logger.error(f"Error running benchmark:\n{e}")
+                logger.error(f"Error running benchmark:\n{e}", exc_info=True)
                 result = BenchmarkResult(
                     benchmark_settings=benchmark_settings,
                     engine_args=engine_args,
