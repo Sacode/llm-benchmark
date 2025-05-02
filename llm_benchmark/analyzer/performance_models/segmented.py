@@ -9,7 +9,7 @@ import optype.numpy as onp
 from numpy.typing import NDArray
 from pandera.typing import DataFrame
 from pydantic import BaseModel
-from scipy.optimize import minimize
+from scipy.optimize import differential_evolution, minimize
 from sklearn.metrics import (
     mean_absolute_error,
     mean_absolute_percentage_error,
@@ -296,6 +296,7 @@ class SegmentedExperimentalModelParams(BaseModelParams):
     k_bmax: float
     d: float
     e: float
+    gamma: float
     penalty_factor: float
     threshold: float
 
@@ -315,54 +316,89 @@ class SegmentedExperimentalModel(BaseSegmentedModel[SegmentedExperimentalModelPa
     def _train(
         self, x: DataFrame[FeaturesDataSchema], y: NDArray[np.float64]
     ) -> SegmentedExperimentalModelParams:
+        min_p = x["model_size_b"].min()
         mean_p = x["model_size_b"].mean()
         max_p = x["model_size_b"].max()
+        min_b = x["batch_size"].min()
+        mean_b = x["batch_size"].mean()
         max_b = x["batch_size"].max()
+        min_n = x["seq_length"].min()
         mean_n = x["seq_length"].mean()
         max_n = x["seq_length"].max()
+        min_tps = y.min()
         mean_tps = y.mean()
+        max_tps = y.max()
 
         # Initial guesses for d and e
-        initial_d = 0.5
-        initial_e = 0.1
+        initial_d = 1
+        initial_e = 1
         # Guess K_bmax based on max_B and mean P, N with initial d, e
-        initial_k_bmax = max_b * (mean_p**initial_d) * (mean_n**initial_e)
+        min_k_bmax = min_b * (min_p**initial_d) * (min_n**initial_e)
+        mean_k_bmax = mean_b * (mean_p**initial_d) * (mean_n**initial_e)
+        max_k_bmax = max_b * (max_p**initial_d) * (max_n**initial_e)
 
         initial_params_exp = SegmentedExperimentalModelParams(
             c=mean_tps,  # C
-            a=1.0,  # a
+            a=0.5,  # a
             b=0.1,  # b
-            alpha=0.5,  # alpha
-            k_bmax=initial_k_bmax,  # K_bmax
+            alpha=1.0,  # alpha (Log scaling factor)
+            k_bmax=min_k_bmax,  # K_bmax
             d=initial_d,  # d
             e=initial_e,  # e
+            gamma=1.0,  # gamma
             penalty_factor=0.5,  # beta (penalty_factor)
             threshold=mean_p * mean_n * max_b,  # threshold
         )
 
-        # Parameter bounds
+        logger.info(
+            "Initial guesses:\n%s",
+            initial_params_exp.model_dump(),
+        )
+
+        # Parameter bounds - adjust bounds for gamma if needed
         bounds_exp = [
-            (0.1, mean_tps * 10),  # C
-            (0.1, 2.0),  # a
-            (0.01, 1.0),  # b
-            (0.1, 1.0),  # alpha
-            (1.0, initial_k_bmax * 10),  # K_bmax (positive, tighter range)
-            (0.01, 1.0),  # d (positive, tighter range)
-            (0.01, 1.0),  # e (positive)
-            (0.0, 1.0),  # beta
+            (1, max_tps),  # C
+            (0.00001, 1.0),  # a
+            (0.00001, 1.0),  # b
+            (0.01, 10000.0),  # alpha (Log scaling factor)
+            (min_k_bmax, max_k_bmax * 10),  # K_bmax
+            (0.01, 10.0),  # d
+            (0.01, 10.0),  # e
             (
-                1.0,
-                max_p * max_n * max_b * 2,
+                0.01,
+                1000,
+            ),  # gamma (Positive, represents overhead cost, wider range might be needed)
+            (0.0, 100),  # penalty_factor
+            (
+                0.0,
+                max_p * max_n * max_b * 200,
             ),  # threshold
         ]
 
+        logger.info(
+            "Bounds:\n%s",
+            bounds_exp,
+        )
+
         # Optimize model parameters
+        # result_exp = differential_evolution(
+        #     func=self.loss,  # Функция потерь
+        #     bounds=bounds_exp,  # Границы параметров
+        #     args=(x, y),  # Дополнительные аргументы для loss
+        #     # strategy='best1bin', # Стратегия мутации/кроссинговера
+        #     # maxiter=1000,       # Максимальное число итераций
+        #     popsize=150,  # Размер популяции (>= 5, обычно 5-10 * число_параметров)
+        #     # tol=0.01,           # Толерантность для сходимости
+        #     # mutation=(0.5, 1),  # Коэффициент мутации
+        #     # recombination=0.7,  # Коэффициент рекомбинации
+        #     # disp=True           # Выводить прогресс оптимизации
+        # )
         result_exp = minimize(  # type: ignore
             self.loss,
             initial_params_exp.to_ndarray(),
             args=(x, y),
             bounds=bounds_exp,
-            method="l-bfgs-b",
+            method="nelder-mead",  # l-bfgs-b powell tnc nelder-mead
         )
 
         params = SegmentedExperimentalModelParams.from_ndarray(result_exp.x)
@@ -377,6 +413,8 @@ class SegmentedExperimentalModel(BaseSegmentedModel[SegmentedExperimentalModelPa
         b_max: float = self.params.k_bmax / (
             model_size_b**self.params.d * seq_length**self.params.e
         )
+        # Ensure B_max is at least 1
+        b_max = np.maximum(b_max, 1.0)
 
         return b_max
 
@@ -390,35 +428,54 @@ class SegmentedExperimentalModel(BaseSegmentedModel[SegmentedExperimentalModelPa
             df["batch_size"].to_numpy(),
             df["seq_length"].to_numpy(),
         )
-        """Predict performance based on input features."""
 
         # Computational component
-        comp_factor = (param_count**self.params.a * seq_length**self.params.b) ** (-1)
+        p_a = param_count**self.params.a
+        n_b = seq_length**self.params.b
+        # Add small epsilon to prevent division by zero if P or N are very small or exponents are large
+        comp_factor = (p_a * n_b + 1e-9) ** (-1)
 
-        # Calculate B_max dependent on P and N
-        b_max_val = self.params.k_bmax / (
+        # Calculate B_max dependent on P and N using the dedicated method
+        b_max = self.params.k_bmax / (
             param_count**self.params.d * seq_length**self.params.e
         )
-        # Ensure B_max_val is at least 1
-        b_max_val = np.maximum(b_max_val, 1.0)
+        # print(f"b_max: {b_max}")
+        # Ensure B_max is at least 1
+        b_max = np.maximum(b_max, 1.0)
 
-        # Batch parallelism with saturation dependent on P and N
-        batch_factor = np.minimum(
-            batch_size**self.params.alpha, b_max_val**self.params.alpha
-        )
+        # Batch parallelism with logarithmic growth and saturation dependent on P and N
+        # Use log1p(x) which calculates log(1 + x) for better numerical stability near x=0
+        log_batch = self.params.alpha * np.log1p(batch_size)
+        log_b_max = self.params.alpha * np.log1p(b_max)
+        # base_batch_factor = np.minimum(log_batch, log_b_max)
+        base_batch_factor = log_b_max
+        base_batch_factor = np.maximum(0.0, base_batch_factor)
+
+        # Overhead factor: Use B / (gamma + B)
+        # Add epsilon to prevent division by zero if gamma + batch_size is somehow zero
+        overhead_modifier = batch_size / (self.params.gamma + batch_size + 1e-9)
+        # Ensure modifier is between 0 and 1
+        overhead_modifier = np.clip(overhead_modifier, 0.0, 1.0)
+
+        # Apply overhead modifier to the batch factor
+        batch_factor = base_batch_factor * overhead_modifier
 
         # Overload factor
-        overload_factor = (
-            np.maximum(0, param_count * seq_length * batch_size - self.params.threshold)
-            / self.params.threshold
-        )
+        overload_factor = np.maximum(
+            0, param_count * seq_length * batch_size - self.params.threshold
+        ) / (
+            self.params.threshold + 1e-9
+        )  # Add epsilon to prevent division by zero
 
         # Memory/bandwidth limitation factor
         mem_factor = 1.0 - self.params.penalty_factor * overload_factor
-        mem_factor = np.maximum(0.01, mem_factor)  # Prevent negative TPS
+        # Prevent negative or zero values for mem_factor
+        mem_factor = np.maximum(0.01, mem_factor)
 
         # Combined model
         tps = self.params.c * comp_factor * batch_factor * mem_factor
+        # Ensure TPS is non-negative
+        tps = np.maximum(0.0, tps)
 
         return tps  # type: ignore
 
@@ -431,11 +488,16 @@ class SegmentedExperimentalModel(BaseSegmentedModel[SegmentedExperimentalModelPa
             f"{self.params.k_bmax:.4f} / "
             f"(P^{self.params.d:.4f} * N^{self.params.e:.4f})"
         )
+        log_term = f"{self.params.alpha:.4f} * log(1 + B)"
+        log_bmax_term = f"{self.params.alpha:.4f} * log(1 + ({bmax_formula}))"
+        # Updated overhead term in formula to use B / (gamma + B)
+        overhead_term = f"(B / ({self.params.gamma:.4f} + B))"
+
         formula = (
             f"TPS ≈ {self.params.c:.4f} * "
             f"(P^{self.params.a:.4f} * N^{self.params.b:.4f})^(-1) * "
-            f"min(B^{self.params.alpha:.4f}, "
-            f"({bmax_formula})^{self.params.alpha:.4f}) * "
+            f"min({log_term}, {log_bmax_term}) * "
+            f"{overhead_term} * "
             f"(1 - {self.params.penalty_factor:.4f}*max(0, P*N*B - "
             f"{self.params.threshold:.1f})/{self.params.threshold:.1f})"
         )

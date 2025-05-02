@@ -29,6 +29,7 @@ from llm_benchmark.analyzer.performance_models.log_linear import (
     LogLinearModel,
     SimplifiedLogLinearModel,
 )
+from llm_benchmark.analyzer.performance_models.roof import RoofModel
 from llm_benchmark.analyzer.performance_models.segmented import (
     SegmentedExperimentalModel,
     SegmentedModel,
@@ -129,12 +130,14 @@ def main(results_dir: Path) -> None:
     train_df["target"] = df["output_tps"]
     train_df = train_df.copy()
 
+    roof_model = RoofModel()
     segmented_experimental = SegmentedExperimentalModel()
     performance_models: list[BasePerformanceModel] = [
         LogLinearModel(),
         SimplifiedLogLinearModel(),
         SegmentedModel(),
         segmented_experimental,
+        roof_model,
     ]
 
     trains_results = {
