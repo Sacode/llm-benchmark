@@ -2,6 +2,7 @@
 
 import logging
 from abc import abstractmethod
+import math
 from typing import Generic, Self, TypeVar
 
 import numpy as np
@@ -123,7 +124,11 @@ class BaseRoofModel(Generic[ParamsT], BasePerformanceModel):
     ) -> float:
         """Calculate loss between true and predicted values."""
         self.params = self.params_type.from_ndarray(params)
-        y_pred = self.predict(x)
+        try:
+            y_pred = self.predict(x)
+        except Exception as e:
+            logger.error("Error in predict:\n%s\n%s", self.params, e)
+            raise
         loss = mean_squared_error(
             y, y_pred
         )  # mean_squared_error, mean_squared_log_error, mean_absolute_percentage_error
@@ -137,7 +142,6 @@ class RoofModelParams(BaseRoofModelParams):
     m_p: float
     m_t: float
     m_max: float
-    penalty: float
 
 
 class RoofModel(BaseRoofModel[RoofModelParams]):
@@ -163,13 +167,17 @@ class RoofModel(BaseRoofModel[RoofModelParams]):
         mean_tps = y.mean()
 
         initial_params = RoofModelParams(
-            f_p=2,
-            f_t=2024,
-            f_max=1000000,
-            m_p=1,
-            m_t=1e4,
+            f_p=0.00001,
+            f_t=0.00001,
+            f_max=1e12,
+            m_p=0.00001,
+            m_t=0.00001,
             m_max=1e11,
-            penalty=0.5,
+        )
+
+        logger.info(
+            "Initial guesses:\n%s",
+            initial_params.model_dump(),
         )
 
         # Parameter bounds
@@ -184,16 +192,27 @@ class RoofModel(BaseRoofModel[RoofModelParams]):
         # ]
 
         bounds: Bounds = Bounds(
-            lb=[0.1, 0.1, 0.1, 0.1, 0.1, 0.01, 0.0],
-            ub=[
-                1e8,
-                1e12,
-                1e21,
-                1e10,
-                1e14,
-                1e21,
-                1.0,
+            lb=[
+                1e-21,
+                1e-21,
+                1,
+                1e-21,
+                1e-21,
+                0.01,
             ],
+            ub=[
+                1e9,
+                1e9,
+                1e21,
+                1e9,
+                1e9,
+                1e21,
+            ],
+        )
+
+        logger.info(
+            "Bounds:\n%s",
+            bounds,
         )
 
         # Optimize model parameters
@@ -237,28 +256,28 @@ class RoofModel(BaseRoofModel[RoofModelParams]):
             df["seq_length"].to_numpy(),
         )
 
-        # w = self.params.f_p * param_count * 1e9 + self.params.f_t * seq_length**2
-        # tps_w = self.params.f_max / w
+        param_count = param_count * 1e9
 
-        # q = (
-        #     self.params.m_p * param_count * 1e9
-        #     + batch_size * self.params.m_t * seq_length
-        # )
-        # q_t = q / batch_size
-        # tps_q = self.params.m_max / q_t
+        w = self.params.f_p * param_count + self.params.f_t * batch_size * seq_length**2
+        tps_w = self.params.f_max * batch_size / w
+
+        q = self.params.m_p * param_count + self.params.m_t * seq_length
+        q_t = q / batch_size
+        tps_q = self.params.m_max / q_t
 
         # tps = np.minimum(tps_w, tps_q)
+        tps = self.params.f_max / w
 
         # (F M)/(M (a P + b T^2) + F (B d T + c P))
-        tps = (self.params.f_max * self.params.m_max) / (
-            self.params.m_max
-            * (self.params.f_p * param_count * 1e9 + self.params.f_t * seq_length**2)
-            + self.params.f_max
-            * (
-                batch_size * self.params.m_t * seq_length
-                + self.params.m_p * param_count * 1e9
-            )
-        )
+        # tps = (self.params.f_max * self.params.m_max) / (
+        #     self.params.m_max
+        #     * (self.params.f_p * param_count + self.params.f_t * seq_length**2)
+        #     + self.params.f_max
+        #     * (
+        #         batch_size * self.params.m_t * seq_length
+        #         + self.params.m_p * param_count
+        #     )
+        # )
 
         return tps  # type: ignore
 
@@ -285,6 +304,195 @@ class RoofModel(BaseRoofModel[RoofModelParams]):
             f"TPS ≈ min("
             f"{self.params.f_max:.2f} / ({self.params.f_p:.2f} * P + {self.params.f_t:.2f} * N^2), "
             f"{self.params.m_max:.2f} / ({self.params.m_p:.2f} * P + {self.params.m_t:.2f} * N))"
+        )
+
+        return formula
+
+
+class PhysicalParams(BaseRoofModelParams):
+    i: float
+    p_c: float
+    p_e: float
+    kv_c: float
+    kv_p_e: float
+    kv_s_e: float
+    cap: float
+
+
+class PhysicalModel(BaseRoofModel[PhysicalParams]):
+
+    def __init__(self, params: PhysicalParams | None = None) -> None:
+        """Initialize with features and targets."""
+        super().__init__(
+            PhysicalParams,
+            "physical",
+            "Physical",
+            params,
+        )
+
+    def _train(
+        self, x: DataFrame[FeaturesDataSchema], y: onp.Array1D[np.float64]
+    ) -> PhysicalParams:
+        # Initial parameter guesses
+        mean_p = x["model_size_b"].mean()
+        max_p = x["model_size_b"].max()
+        mean_b = x["batch_size"].mean()
+        max_b = x["batch_size"].max()
+        mean_n = x["seq_length"].mean()
+        max_n = x["seq_length"].max()
+        mean_tps = y.mean()
+
+        # i: float
+        # p_c: float
+        # p_e: float
+        # kv_c: float
+        # kv_p_e: float
+        # kv_s_e: float
+        # cap: float
+
+        initial_i = 0.0
+        initial_p_c = 1
+        initial_p_e = 1.0
+        initial_kv_c = 2.0
+        initial_kv_p_e = 0.25
+        initial_kv_s_e = 1.0
+        initial_cap = 1.0e9
+
+        initial_params = PhysicalParams(
+            i=initial_i,
+            p_c=initial_p_c,
+            p_e=initial_p_e,
+            kv_c=initial_kv_c,
+            kv_p_e=initial_kv_p_e,
+            kv_s_e=initial_kv_s_e,
+            cap=initial_cap,
+        )
+
+        logger.info(
+            "Initial guesses:\n%s",
+            initial_params.model_dump(),
+        )
+
+        bounds: Bounds = Bounds(
+            lb=[
+                -1.0e3,  # i
+                0.1,  # p_c
+                0.001,  # p_e
+                0.1,  # kv_c
+                0.01,  # kv_p_e
+                0.01,  # kv_s_e
+                1000.0,  # cap
+            ],
+            ub=[
+                1.0e3,  # i
+                100000000.0,  # p_c
+                2.0,  # p_e
+                100000000.0,  # kv_c
+                2.0,  # kv_p_e
+                5.0,  # kv_s_e
+                1.0e15,  # cap
+            ],
+        )
+
+        logger.info(
+            "Bounds:\n%s",
+            bounds,
+        )
+
+        # Optimize model parameters
+        result_exp = differential_evolution(
+            func=self.loss,  # Функция потерь
+            bounds=bounds,  # Границы параметров
+            args=(x, y),  # Дополнительные аргументы для loss
+            # strategy='best1bin', # Стратегия мутации/кроссинговера
+            # maxiter=1000,       # Максимальное число итераций
+            popsize=150,  # Размер популяции (>= 5, обычно 5-10 * число_параметров)
+            # tol=0.01,           # Толерантность для сходимости
+            # mutation=(0.5, 1),  # Коэффициент мутации
+            # recombination=0.7,  # Коэффициент рекомбинации
+            # disp=True           # Выводить прогресс оптимизации
+        )
+        # result_exp = minimize(  # type: ignore
+        #     self.loss,
+        #     initial_params.to_ndarray(),
+        #     args=(x, y),
+        #     bounds=bounds,
+        #     method="nelder-mead",  # l-bfgs-b powell tnc nelder-mead
+        #     options={
+        #         "maxiter": 10000,
+        #         "disp": True,
+        #     },
+        # )
+
+        # Get optimized parameters
+        params = PhysicalParams.from_ndarray(result_exp.x)
+
+        return params
+
+    def predict(self, df: DataFrame[FeaturesDataSchema]) -> onp.Array1D[np.float64]:
+        """Predict performance for given input features."""
+        if self.params is None:
+            raise ValueError("Model parameters are not set. Train the model first.")
+
+        param_count, batch_size, seq_length = (
+            df["model_size_b"].to_numpy(),
+            df["batch_size"].to_numpy(),
+            df["seq_length"].to_numpy(),
+        )
+        param_count = param_count * 1e9
+
+        params_complexity = self.params.p_c * param_count**self.params.p_e
+
+        kv_complexity = (
+            self.params.kv_c
+            * param_count**self.params.kv_p_e
+            * seq_length**self.params.kv_s_e
+            * batch_size
+        )
+
+        complexity = self.params.i + params_complexity + kv_complexity
+        # complexity = self.params.i + self.params.a * params_factor * seq_length_factor
+        # complexity = self.params.i + 0.00006 * params_factor * seq_length * (
+        #     6 * param_count**self.params.p_e2 + seq_length
+        # )
+
+        # Логистическая функция
+        # выравненная по центру в 0 и отмасштабированная до 1
+        k = 3  # math.log(2 / (1 - 0.9))
+        batch_efficiency = 2 / (1 + np.exp(-k * (self.params.cap / complexity))) - 1
+        batch_efficiency = np.clip(batch_efficiency, 1e-6, 1.0)
+
+        time = complexity / (self.params.cap * batch_size * batch_efficiency)
+
+        tps = batch_size * seq_length / time
+        return tps  # type: ignore
+
+    def calc_batch_scaling(self, model_size_b: int, seq_length: int) -> float:
+        """Calculate the batch scaling factor for the model and sequence length."""
+        if self.params is None:
+            raise ValueError("Model parameters are not set. Train the model first.")
+
+        return 1.0
+
+        # b = (
+        #     self.params.b_max
+        #     * (0.5 - 1 / self.params.b_k * math.log(1 / 0.99 - 1))
+        #     / float(seq_length)
+        # )
+
+        # return b
+
+    def get_formula(self) -> str:
+        """Return the formula used by the segmented model as a string."""
+        if self.params is None:
+            raise ValueError("Model parameters are not set. Train the model first.")
+
+        formula = (
+            f"TPS ≈ B * N / "
+            # f"({self.params.a:.2f} * (1 + exp(-{self.params.k:.2f} * "
+            # f"(-{self.params.c:.2f} * {self.params.n:.2f} + B * N) / {self.params.n:.2f})) * "
+            # f"{self.params.p_e1:.2f} * N * ({self.params.p_c:.2f} * N^{self.params.p_e2:.2f} + N)) / "
+            # f"{self.params.f:.2f} * {self.params.n:.2f})"
         )
 
         return formula

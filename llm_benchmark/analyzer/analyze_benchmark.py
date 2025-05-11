@@ -29,7 +29,7 @@ from llm_benchmark.analyzer.performance_models.log_linear import (
     LogLinearModel,
     SimplifiedLogLinearModel,
 )
-from llm_benchmark.analyzer.performance_models.roof import RoofModel
+from llm_benchmark.analyzer.performance_models.roof import PhysicalModel, RoofModel
 from llm_benchmark.analyzer.performance_models.segmented import (
     SegmentedExperimentalModel,
     SegmentedModel,
@@ -131,6 +131,7 @@ def main(results_dir: Path) -> None:
     train_df = train_df.copy()
 
     roof_model = RoofModel()
+    physical_model = PhysicalModel()
     segmented_experimental = SegmentedExperimentalModel()
     performance_models: list[BasePerformanceModel] = [
         LogLinearModel(),
@@ -138,6 +139,7 @@ def main(results_dir: Path) -> None:
         SegmentedModel(),
         segmented_experimental,
         roof_model,
+        physical_model,
     ]
 
     trains_results = {
@@ -169,27 +171,25 @@ def main(results_dir: Path) -> None:
         by_model_df_builder["batch_size"] * by_model_df_builder["seq_length"]
     )
 
+    scaling_model = physical_model
+
     by_model_df = FeaturesDataSchema.validate(by_model_df_builder)
 
     seq_lengths = [1024, 1024 * 8, 1024 * 8**2]
 
     scaling_df = by_model_df[["model_name", "model_size_b"]].copy()
-    scaling_df["tps_b1_s1024"] = segmented_experimental.predict(by_model_df)
+    scaling_df["tps_b1_s1024"] = scaling_model.predict(by_model_df)
 
     for seq_length in seq_lengths:
         scaling_df[f"b_max_s{seq_length}"] = by_model_df["model_size_b"].apply(
-            lambda ms, sl=seq_length, pm=segmented_experimental: pm.calc_batch_scaling(
-                ms, sl
-            )
+            lambda ms, sl=seq_length, pm=scaling_model: pm.calc_batch_scaling(ms, sl)
         )
 
         by_model_df["context_length"] = seq_length
         by_model_df["batch_size"] = scaling_df[f"b_max_s{seq_length}"]
         by_model_df["seq_length"] = seq_length
         by_model_df["tokens_total"] = scaling_df[f"b_max_s{seq_length}"] * seq_length
-        scaling_df[f"b_max_s{seq_length}_tps"] = segmented_experimental.predict(
-            by_model_df
-        )
+        scaling_df[f"b_max_s{seq_length}_tps"] = scaling_model.predict(by_model_df)
 
     scaling_df_validated = ScalingDataSchema.validate(scaling_df)
     scaling_df_validated = scaling_df_validated.sort_values("model_size_b")

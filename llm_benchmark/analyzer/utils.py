@@ -9,6 +9,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 DEFAULT_RESULTS_DIR = os.path.join(BASE_DIR, "..", "..", "results")
 """Default directory path where benchmark results and analysis files are stored."""
+RESULTS_FILE = "benchmark_results.json"
 
 
 def find_latest_results_file(base_dir: Path | None = None) -> Path:
@@ -42,6 +43,10 @@ def find_latest_results_file(base_dir: Path | None = None) -> Path:
     if not os.path.exists(results_dir):
         os.makedirs(results_dir)  # Ensure results dir exists
 
+    default_results = os.path.join(results_dir, RESULTS_FILE)
+    if os.path.exists(default_results):
+        return Path(default_results)
+
     subdirs = [
         d
         for d in os.listdir(results_dir)
@@ -51,12 +56,8 @@ def find_latest_results_file(base_dir: Path | None = None) -> Path:
         [d for d in subdirs if re.match(r"\d{8}_\d{6}", d)], reverse=True
     )
     if timestamped:
-        candidate = os.path.join(results_dir, timestamped[0], "benchmark_results.json")
+        candidate = os.path.join(results_dir, timestamped[0], RESULTS_FILE)
         if os.path.exists(candidate):
             return Path(candidate)
-
-    default_results = os.path.join(results_dir, "benchmark_results.json")
-    if os.path.exists(default_results):
-        return Path(default_results)
 
     raise FileNotFoundError(f"No benchmark_results.json found in {results_dir}")

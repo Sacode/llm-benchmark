@@ -51,11 +51,11 @@ run_configs:
   - name: "default"
     context_lengths: [512, 1024, 2048, 4096, 8192, 16384]
     batch_sizes: [8, 32, 128, 512, 1024]
-    prompt_len: 100
+    prompt_len: 0
   - name: "dense"
     context_lengths: [512, 1024, 2048, 4096, 8192, 16384]
     batch_sizes: [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
-    prompt_len: 100
+    prompt_len: 0
 profiles:
   qwen_minimal:
     model_family: "Qwen2.5"
