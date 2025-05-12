@@ -313,9 +313,12 @@ class PhysicalParams(BaseRoofModelParams):
     i: float
     p_c: float
     p_e: float
+    k: float
     kv_c: float
+    kv_b_c: float
     kv_p_e: float
     kv_s_e: float
+    kv_b_e: float
     cap: float
 
 
@@ -353,18 +356,24 @@ class PhysicalModel(BaseRoofModel[PhysicalParams]):
         initial_i = 0.0
         initial_p_c = 1
         initial_p_e = 1.0
+        initial_k = 10
         initial_kv_c = 2.0
+        initial_kv_b_c = 1.0
         initial_kv_p_e = 0.25
         initial_kv_s_e = 1.0
+        initial_kv_b_e = 1.0
         initial_cap = 1.0e9
 
         initial_params = PhysicalParams(
             i=initial_i,
             p_c=initial_p_c,
             p_e=initial_p_e,
+            k=initial_k,
             kv_c=initial_kv_c,
+            kv_b_c=initial_kv_b_c,
             kv_p_e=initial_kv_p_e,
             kv_s_e=initial_kv_s_e,
+            kv_b_e=initial_kv_b_e,
             cap=initial_cap,
         )
 
@@ -375,21 +384,27 @@ class PhysicalModel(BaseRoofModel[PhysicalParams]):
 
         bounds: Bounds = Bounds(
             lb=[
-                -1.0e3,  # i
-                0.1,  # p_c
+                0,  # i
+                1.0,  # p_c
                 0.001,  # p_e
-                0.1,  # kv_c
+                4.0,  # k
+                1.0,  # kv_c
+                1.0,  # kv_b_c
                 0.01,  # kv_p_e
                 0.01,  # kv_s_e
+                0.01,  # kv_b_e
                 1000.0,  # cap
             ],
             ub=[
-                1.0e3,  # i
-                100000000.0,  # p_c
+                0,  # i
+                1.0e3,  # p_c
                 2.0,  # p_e
-                100000000.0,  # kv_c
+                4.0,  # k
+                1.0e3,  # kv_c
+                1.0,  # kv_b_c
                 2.0,  # kv_p_e
-                5.0,  # kv_s_e
+                3.0,  # kv_s_e
+                2.0,  # kv_b_e
                 1.0e15,  # cap
             ],
         )
@@ -441,16 +456,16 @@ class PhysicalModel(BaseRoofModel[PhysicalParams]):
         )
         param_count = param_count * 1e9
 
-        params_complexity = self.params.p_c * param_count**self.params.p_e
+        params_complexity = self.params.p_c * param_count**self.params.p_e * seq_length
 
         kv_complexity = (
             self.params.kv_c
             * param_count**self.params.kv_p_e
             * seq_length**self.params.kv_s_e
-            * batch_size
+            * batch_size**self.params.kv_b_e
         )
 
-        complexity = self.params.i + params_complexity + kv_complexity
+        complexity = self.params.i + kv_complexity + params_complexity
         # complexity = self.params.i + self.params.a * params_factor * seq_length_factor
         # complexity = self.params.i + 0.00006 * params_factor * seq_length * (
         #     6 * param_count**self.params.p_e2 + seq_length
@@ -458,11 +473,13 @@ class PhysicalModel(BaseRoofModel[PhysicalParams]):
 
         # Логистическая функция
         # выравненная по центру в 0 и отмасштабированная до 1
-        k = 3  # math.log(2 / (1 - 0.9))
-        batch_efficiency = 2 / (1 + np.exp(-k * (self.params.cap / complexity))) - 1
+        k = self.params.k  # 3, math.log(2 / (1 - 0.9))
+        batch_efficiency = (
+            2 / (1 + np.exp(-k * (self.params.cap * batch_size / complexity))) - 1
+        )
         batch_efficiency = np.clip(batch_efficiency, 1e-6, 1.0)
 
-        time = complexity / (self.params.cap * batch_size * batch_efficiency)
+        time = complexity / (self.params.cap * batch_efficiency)
 
         tps = batch_size * seq_length / time
         return tps  # type: ignore
@@ -472,15 +489,38 @@ class PhysicalModel(BaseRoofModel[PhysicalParams]):
         if self.params is None:
             raise ValueError("Model parameters are not set. Train the model first.")
 
-        return 1.0
+        # A = (p_c * param_count) ** kv_p_e * (kv_c * seq_length) ** kv_s_e
+        # batch_size_opt ≈ (cap / A) ** (1 / kv_b_e)
 
-        # b = (
-        #     self.params.b_max
-        #     * (0.5 - 1 / self.params.b_k * math.log(1 / 0.99 - 1))
-        #     / float(seq_length)
-        # )
+        # Переводим в абсолютное количество параметров
+        param_count = model_size_b * 1e9
+        ln_term = math.log(2 / (1 - 0.9) - 1)  # ≈ 2.944
 
-        # return b
+        # # Константа для логистической функции при efficiency = 0.9
+        # # batch_efficiency = 0.9 => cap / complexity = ln(1 / 0.05263) / k ≈ 2.944 / k
+        # complexity_target = self.params.cap * self.params.k / ln_term
+
+        # # Постоянные части сложностей
+        # params_complexity: float = (
+        #     self.params.p_c * param_count
+        # ) ** self.params.p_e * seq_length
+
+        a: float = (self.params.p_c * param_count) ** self.params.kv_p_e * (
+            self.params.kv_c * float(seq_length)
+        ) ** self.params.kv_s_e
+
+        # # Вычитаем фиксированные части из целевой сложности
+        # kv_complexity_target = complexity_target - self.params.i - params_complexity
+        kv_complexity_target = self.params.cap * self.params.k / ln_term
+        if kv_complexity_target <= 0:
+            raise ValueError(
+                "kv_complexity_target <= 0: выбраны неподходящие параметры или cap слишком мал"
+            )
+
+        # Выражаем batch_size
+        batch_size_opt: float = (kv_complexity_target / a) ** (1 / self.params.kv_b_e)
+
+        return batch_size_opt
 
     def get_formula(self) -> str:
         """Return the formula used by the segmented model as a string."""
@@ -489,6 +529,11 @@ class PhysicalModel(BaseRoofModel[PhysicalParams]):
 
         formula = (
             f"TPS ≈ B * N / "
+            f"({self.params.i:.2f} + "
+            f"({self.params.kv_c:.2f} * N)^{self.params.kv_s_e:.2f} * "
+            f"({self.params.p_c:.2f} * N)^{self.params.kv_p_e:.2f} * B^{self.params.kv_b_e:.2f} + "
+            f"({self.params.p_c:.2f} * N)^{self.params.p_e:.2f} * N) / "
+            f"{self.params.cap:.2f}"
             # f"({self.params.a:.2f} * (1 + exp(-{self.params.k:.2f} * "
             # f"(-{self.params.c:.2f} * {self.params.n:.2f} + B * N) / {self.params.n:.2f})) * "
             # f"{self.params.p_e1:.2f} * N * ({self.params.p_c:.2f} * N^{self.params.p_e2:.2f} + N)) / "
